@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="196" viewBox="0 0 1200 196" role="img" aria-label="예측값 (수집 전): 트리거 흔들림 약 0.1 ms, 노출 항 4 ms, 화면 위치 항 ±6.4 ms, 방향 지연 항 25~75 ms">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B1B33"/><stop offset="1" stop-color="#132C52"/></linearGradient>
+    <style>
+      .t { font-family: "Segoe UI Variable Display", "Segoe UI", "Helvetica Neue", Arial, "Malgun Gothic", sans-serif; }
+      .n { font-size: 44px; font-weight: 300; letter-spacing: -1px; fill: #F8FAFC; }
+      .u { font-size: 17px; font-weight: 500; fill: #94A3B8; }
+      .l { font-size: 13px; font-weight: 600; fill: #E2E8F0; }
+      .d { font-size: 11.5px; fill: #94A3B8; }
+      .h { font-size: 12px; font-weight: 600; fill: #F59E0B; letter-spacing: 1px; }
+    </style>
+  </defs>
+  <rect width="1200" height="196" rx="10" fill="url(#bg)"/>
+  <text class="t h" x="36" y="30">예측값 — 수집 전에 적은 값이며 측정 결과가 아니다</text>
+
+  <g transform="translate(36,48)">
+    <rect width="262" height="122" rx="12" fill="#0B1B33" stroke="#22D3EE" stroke-opacity="0.55"/>
+    <text class="t n" x="20" y="54">~0.1<tspan class="u" dx="4">ms</tspan></text>
+    <text class="t l" x="20" y="80">트리거 흔들림</text>
+    <text class="t d" x="20" y="98">이전 장비의 예비 측정. 새 장비로 다시 잰다</text>
+  </g>
+  <g transform="translate(318,48)">
+    <rect width="262" height="122" rx="12" fill="#0B1B33" stroke="#16A34A" stroke-opacity="0.55"/>
+    <text class="t n" x="20" y="54">4<tspan class="u" dx="4">ms</tspan></text>
+    <text class="t l" x="20" y="80">노출 항  E / 2</text>
+    <text class="t d" x="20" y="98">노출 8 ms 의 시작을 빔 통과에 맞출 때</text>
+  </g>
+  <g transform="translate(600,48)">
+    <rect width="262" height="122" rx="12" fill="#0B1B33" stroke="#7C3AED" stroke-opacity="0.55"/>
+    <text class="t n" x="20" y="54">±6.4<tspan class="u" dx="4">ms</tspan></text>
+    <text class="t l" x="20" y="80">화면 위치 항</text>
+    <text class="t d" x="20" y="98">시야 53° 의 화면 끝, 보드까지 3 m</text>
+  </g>
+  <g transform="translate(882,48)">
+    <rect width="282" height="122" rx="12" fill="#0B1B33" stroke="#1E6FD9" stroke-opacity="0.55"/>
+    <text class="t n" x="20" y="54">25–75<tspan class="u" dx="4">ms</tspan></text>
+    <text class="t l" x="20" y="80">방향 지연 항</text>
+    <text class="t d" x="20" y="98">카메라 방향에 맞는 지연을 주지 않을 때</text>
+  </g>
+</svg>

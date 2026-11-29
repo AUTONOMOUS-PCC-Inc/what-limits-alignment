@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="330" viewBox="0 0 1200 330" role="img" aria-label="신호 흐름: ESP32 가 카메라 네 대에 트리거를, LiDAR 에 PPS 와 GPRMC 를 보내고, 카메라의 노출 알림을 받는다. 노트북이 영상, 점군, 시리얼 로그를 세션 폴더에 모은다.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B1B33"/><stop offset="1" stop-color="#132C52"/></linearGradient>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#94A3B8"/></marker>
+    <style>
+      .t { font-family: "Segoe UI Variable Display", "Segoe UI", "Helvetica Neue", Arial, "Malgun Gothic", sans-serif; }
+      .b { font-size: 15px; font-weight: 600; fill: #F8FAFC; }
+      .s { font-size: 12px; fill: #94A3B8; }
+      .e { font-size: 12px; fill: #E2E8F0; }
+      .w { fill: none; stroke: #94A3B8; stroke-width: 1.5; }
+    </style>
+  </defs>
+  <rect width="1200" height="330" rx="10" fill="url(#bg)"/>
+
+  <!-- ESP32 -->
+  <rect x="40" y="34" width="210" height="236" rx="12" fill="#0B1B33" stroke="#22D3EE" stroke-opacity="0.6"/>
+  <text class="t b" x="145" y="140" text-anchor="middle">ESP32-S3</text>
+  <text class="t s" x="145" y="162" text-anchor="middle">트리거 기판 camsync rev B</text>
+  <text class="t s" x="145" y="180" text-anchor="middle">10 Hz 타이머 하나가</text>
+  <text class="t s" x="145" y="196" text-anchor="middle">트리거와 PPS 를 함께 낸다</text>
+
+  <!-- 카메라 -->
+  <rect x="470" y="34" width="220" height="100" rx="12" fill="#0B1B33" stroke="#16A34A" stroke-opacity="0.6"/>
+  <text class="t b" x="580" y="76" text-anchor="middle">카메라 × 4</text>
+  <text class="t s" x="580" y="98" text-anchor="middle">글로벌 셔터 · 카메라마다</text>
+  <text class="t s" x="580" y="114" text-anchor="middle">TriggerDelay 만큼 기다렸다 노출</text>
+
+  <!-- LiDAR -->
+  <rect x="470" y="170" width="220" height="100" rx="12" fill="#0B1B33" stroke="#7C3AED" stroke-opacity="0.6"/>
+  <text class="t b" x="580" y="212" text-anchor="middle">VLP-16</text>
+  <text class="t s" x="580" y="234" text-anchor="middle">10 Hz 회전 · PPS 에 위상 고정</text>
+  <text class="t s" x="580" y="250" text-anchor="middle">(Phase Lock)</text>
+
+  <!-- 노트북 -->
+  <rect x="800" y="34" width="160" height="236" rx="12" fill="#0B1B33" stroke="#1E6FD9" stroke-opacity="0.6"/>
+  <text class="t b" x="880" y="148" text-anchor="middle">수집 노트북</text>
+  <text class="t s" x="880" y="170" text-anchor="middle">tools/record.py</text>
+
+  <!-- 세션 폴더 -->
+  <rect x="1020" y="34" width="150" height="236" rx="12" fill="#0B1B33" stroke="#F59E0B" stroke-opacity="0.6"/>
+  <text class="t b" x="1095" y="96" text-anchor="middle">세션 폴더</text>
+  <text class="t s" x="1095" y="126" text-anchor="middle">meta.json</text>
+  <text class="t s" x="1095" y="146" text-anchor="middle">cam1 … cam4</text>
+  <text class="t s" x="1095" y="166" text-anchor="middle">lidar.pcap</text>
+  <text class="t s" x="1095" y="186" text-anchor="middle">mcu_log.txt</text>
+  <text class="t s" x="1095" y="222" text-anchor="middle">조건 파일과 커밋이</text>
+  <text class="t s" x="1095" y="238" text-anchor="middle">함께 남는다</text>
+
+  <!-- ESP32 ↔ 카메라 -->
+  <path class="w" d="M250 64 L468 64" marker-end="url(#a)"/>
+  <text class="t e" x="360" y="56" text-anchor="middle">트리거 10 Hz → Line0 (네 대 동시)</text>
+  <path class="w" d="M470 106 L252 106" marker-end="url(#a)"/>
+  <text class="t e" x="360" y="98" text-anchor="middle">Line1 노출 알림 (카메라별)</text>
+
+  <!-- ESP32 → LiDAR -->
+  <path class="w" d="M250 200 L468 200" marker-end="url(#a)"/>
+  <text class="t e" x="360" y="192" text-anchor="middle">PPS 1 Hz</text>
+  <path class="w" d="M250 240 L468 240" marker-end="url(#a)"/>
+  <text class="t e" x="360" y="232" text-anchor="middle">GPRMC (시각 문장, 모사)</text>
+
+  <!-- 카메라 · LiDAR → 노트북 -->
+  <path class="w" d="M690 84 L798 84" marker-end="url(#a)"/>
+  <text class="t e" x="745" y="76" text-anchor="middle">USB3 영상</text>
+  <path class="w" d="M690 220 L798 220" marker-end="url(#a)"/>
+  <text class="t e" x="745" y="212" text-anchor="middle">UDP 점군</text>
+
+  <!-- ESP32 → 노트북 (시리얼) -->
+  <path class="w" d="M145 270 L145 298 L880 298 L880 272" marker-end="url(#a)"/>
+  <text class="t e" x="512" y="316" text-anchor="middle">시리얼 로그 — 트리거 시각 · 노출 계수 · PPS 시각</text>
+
+  <!-- 노트북 → 세션 -->
+  <path class="w" d="M960 152 L1018 152" marker-end="url(#a)"/>
+</svg>
