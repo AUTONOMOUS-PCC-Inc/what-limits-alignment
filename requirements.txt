@@ -1,0 +1,6 @@
+# 버전은 고정하지 않았다. 수집 PC 에서 쓰는 버전을 확인해 적을 것.
+numpy
+opencv-python
+pyserial
+scipy
+pyyaml

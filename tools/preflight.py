@@ -55,7 +55,7 @@ def check_sdk():
 def check_gxipy():
     print("\n3. gxipy import")
     here = os.path.dirname(os.path.abspath(__file__))
-    vendor = os.path.join(here, "vendor")
+    vendor = os.path.join(os.path.dirname(here), "vendor")
     if vendor not in sys.path:
         sys.path.insert(0, vendor)
     try:

@@ -67,7 +67,10 @@ import time
 from datetime import datetime
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)                 # 저장소 루트
+_LIB = os.path.join(_ROOT, "camsync")         # 공용 모듈
 sys.path.insert(0, _HERE)
+sys.path.insert(0, _LIB)
 
 from lidar_capture import VelodyneCapture, DATA_PORT, POSITION_PORT  # noqa: E402
 from record import (SessionWriter, lidar_preflight,  # noqa: E402
@@ -397,7 +400,7 @@ def to_bag(session_dir, storage):
         return None
     try:
         import to_rosbag
-    except SystemExit as e:
+    except (SystemExit, ImportError) as e:      # to_rosbag.py 는 이 저장소에 없다
         print(f"  [실패] rosbag2 변환 불가: {e}")
         print( "         source /opt/ros/humble/setup.bash 후 "
                "to_rosbag.py 로 따로 돌리세요.")
@@ -421,7 +424,7 @@ def main():
     ap.add_argument("--gap", type=float, default=3.0, help="세션 간 대기(초)")
     ap.add_argument("--fps", type=float, default=DEFAULT_FPS,
                     help="카메라 프레임레이트 (프리런)")
-    ap.add_argument("--out", default=os.path.join(_HERE, "sessions"),
+    ap.add_argument("--out", default=os.path.join(_ROOT, "sessions"),
                     help="저장 루트 폴더")
     ap.add_argument("--daheng-ws", default=DEFAULT_DAHENG_WS)
     ap.add_argument("--exposure", type=float, default=None,

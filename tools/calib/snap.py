@@ -15,6 +15,7 @@ import cv2
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "camsync"))   # 공용 모듈
 
 from board import load_board  # noqa: E402
 from detect_board_size import VERIFY, _search_gray, analyse  # noqa: E402

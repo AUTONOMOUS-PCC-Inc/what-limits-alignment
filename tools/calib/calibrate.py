@@ -17,7 +17,8 @@ import sys
 import cv2
 import numpy as np
 
-from board import find_corners, load_board
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "camsync"))   # 공용 모듈
+from board import find_corners, load_board  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 

@@ -26,7 +26,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-_VENDOR = os.path.join(HERE, "vendor")
+_VENDOR = os.path.join(os.path.dirname(HERE), "vendor")
 if _VENDOR not in sys.path:
     sys.path.insert(0, _VENDOR)
 

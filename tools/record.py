@@ -62,11 +62,14 @@ from queue import Empty
 import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)                 # 저장소 루트
+_LIB = os.path.join(_ROOT, "camsync")         # 공용 모듈
 sys.path.insert(0, _HERE)
+sys.path.insert(0, _LIB)
 
 from lidar_capture import VelodyneCapture, DATA_PORT, POSITION_PORT  # noqa: E402
 
-DEFAULT_DAHENG_WS = _HERE          # 통합 워크스페이스: sync_cam / collect 가 같은 폴더
+DEFAULT_DAHENG_WS = _LIB           # 통합 워크스페이스: sync_cam / collect 가 같은 폴더
 LIDAR_IP = "192.168.1.201"
 EXPECTED_PPS = 754          # VLP-16 10 Hz 단일반사 초당 데이터 패킷
 N_WRITERS = 4
@@ -535,7 +538,7 @@ def main():
     ap.add_argument("--sessions", type=int, default=1, help="세션 반복 횟수")
     ap.add_argument("--duration", type=float, default=20.0, help="세션 길이(초)")
     ap.add_argument("--gap", type=float, default=3.0, help="세션 간 대기(초)")
-    ap.add_argument("--out", default=os.path.join(_HERE, "sessions"),
+    ap.add_argument("--out", default=os.path.join(_ROOT, "sessions"),
                     help="저장 루트 폴더")
     ap.add_argument("--daheng-ws", default=DEFAULT_DAHENG_WS,
                     help="sync_cam.py / collect.py 가 있는 폴더")

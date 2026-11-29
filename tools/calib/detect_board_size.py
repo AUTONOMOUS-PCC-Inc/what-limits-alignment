@@ -21,6 +21,8 @@ import cv2
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+_LIB = os.path.join(os.path.dirname(os.path.dirname(HERE)), "camsync")   # board.json, dhcam.py
+sys.path.insert(0, _LIB)
 VERIFY = cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY | cv2.CALIB_CB_NORMALIZE_IMAGE
 # CALIB_CB_LARGER reports *a* grid bigger than the seed, but which one depends on the
 # seed and flags -- on one test frame it returned 5x9, 9x9, 9x5 and 10x9 for different
@@ -187,7 +189,7 @@ def main():
         cv2.destroyAllWindows()
 
     if args.write:
-        path = os.path.join(HERE, "board.json")
+        path = os.path.join(_LIB, "board.json")
         with open(path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
         cfg["cols"], cfg["rows"] = int(best[0]), int(best[1])

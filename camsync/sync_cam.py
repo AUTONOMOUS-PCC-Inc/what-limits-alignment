@@ -31,7 +31,7 @@ from queue import Queue, Full
 import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_VENDOR = os.path.join(_HERE, "vendor")
+_VENDOR = os.path.join(os.path.dirname(_HERE), "vendor")   # 저장소 루트의 vendor/
 if _VENDOR not in sys.path:
     sys.path.insert(0, _VENDOR)
 

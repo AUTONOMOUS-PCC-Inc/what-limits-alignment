@@ -19,7 +19,8 @@ import time
 import cv2
 import numpy as np
 
-from board import find_corners, load_board, sharpness, to_gray
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "camsync"))   # 공용 모듈
+from board import find_corners, load_board, sharpness, to_gray  # noqa: E402
 from dhcam import DahengCamera
 
 HERE = os.path.dirname(os.path.abspath(__file__))

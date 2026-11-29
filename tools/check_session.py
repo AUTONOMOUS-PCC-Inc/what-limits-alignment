@@ -21,11 +21,14 @@ import sys
 import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)                 # 저장소 루트
+_LIB = os.path.join(_ROOT, "camsync")         # 공용 모듈
 sys.path.insert(0, _HERE)
+sys.path.insert(0, _LIB)
 
 import vlp16  # noqa: E402
 
-DEFAULT_DAHENG_WS = _HERE          # 통합 워크스페이스: 같은 폴더
+DEFAULT_DAHENG_WS = _LIB           # 통합 워크스페이스: 같은 폴더
 TRIGGER_PERIOD_US = 100000
 GAP_FACTOR = 1.5
 EXPECTED_PPS = 754.0          # 초당 데이터 패킷 (10 Hz 단일반사)

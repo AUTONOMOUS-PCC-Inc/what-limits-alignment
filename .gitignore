@@ -1,0 +1,12 @@
+# 수집 데이터는 저장소에 넣지 않는다
+sessions/
+*.npy
+*.pcap
+calib_data/
+calib_result/
+tools/calib/captures/
+tools/calib/results/
+snapshot.png
+
+__pycache__/
+*.pyc

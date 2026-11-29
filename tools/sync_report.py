@@ -38,7 +38,10 @@ import sys
 import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)                 # 저장소 루트
+_LIB = os.path.join(_ROOT, "camsync")         # 공용 모듈
 sys.path.insert(0, _HERE)
+sys.path.insert(0, _LIB)
 
 import vlp16  # noqa: E402
 from timebase import Timebase  # noqa: E402
