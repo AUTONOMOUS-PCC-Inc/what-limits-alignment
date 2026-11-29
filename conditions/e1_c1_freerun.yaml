@@ -1,0 +1,11 @@
+# 트리거 없이 카메라가 자기 클럭으로 찍는다. tools/record_freerun.py 로 수집한다.
+# 이 도구는 라이다 설정을 바꾸지 않으므로 phaselock_offset_deg 는 null 이다.
+# 라이다가 PPS 에 잠겨 있는지는 수집 전에 정해 기록해야 한다 (예측 노트 §7).
+id: e1_c1
+name: ① free-run
+mode: freerun
+exposure_us: 8000
+gain_db: null
+fps: 10
+phaselock_offset_deg: null
+note: 통과마다 위상이 다르다. 통과별 위상을 따로 구해 회귀한다.

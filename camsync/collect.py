@@ -180,7 +180,7 @@ def send_trigger_delays(mcu, cams):
     want = "DLY," + ",".join(str(x) for x in d)
     mcu.send(want)
     print("MCU 에 카메라 지연 통보: " +
-          " · ".join(f"CAM{i + 1} {v / 1000:.0f}ms" for i, v in enumerate(d)))
+          " · ".join(f"CAM{i + 1} {v / 1000:g}ms" for i, v in enumerate(d)))
 
     # MCU 가 받은 값을 그대로 되돌려 준다. 명령이 잘리거나 잘못 파싱되면
     # 뒤쪽 카메라의 기대 위상이 0 이 되어 잡음을 세게 되므로 반드시 확인한다.

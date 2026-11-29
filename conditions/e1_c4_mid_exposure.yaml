@@ -1,0 +1,16 @@
+# CAM<N> 은 물리 슬롯(sync_cam.CAMERA_SNS 순서)이다.
+#   CAM1 오른쪽 90° · CAM2 왼쪽 270° · CAM3 앞 0° · CAM4 뒤 180°
+# 노출 8 ms 는 시험 촬영 설정이다. 본 수집의 노출이 정해지면 이 파일을 고쳐 커밋한다.
+# gain_db 가 null 이면 --gain 값(없으면 기본값)을 쓰고, 실제 값은 meta.json 에 남는다.
+id: e1_c4
+name: ④ 노출 중앙 보정
+mode: trigger
+exposure_us: 8000
+gain_db: null
+trigger_delay_us:
+  CAM1: 21000
+  CAM2: 71000
+  CAM3: 0
+  CAM4: 46000
+phaselock_offset_deg: 0.0
+note: ②에서 E/2(4 ms)만큼 앞당긴다. CAM3 은 지연이 0 이라 앞당길 수 없다. CAM1 의 21 ms 는 계획서에 없고 같은 규칙을 적용한 값이다.

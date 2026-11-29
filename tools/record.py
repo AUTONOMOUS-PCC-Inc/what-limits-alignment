@@ -412,7 +412,7 @@ def print_lidar_preflight(info):
 # ===========================================================================
 def run_session(session_dir, duration, lidar, mcu=None, cams=None,
                 writer=None, fmt="npy", preview=None, preview_interval=0.5,
-                drain=None):
+                drain=None, extra_meta=None):
     os.makedirs(session_dir, exist_ok=True)
 
     meta = {
@@ -427,6 +427,8 @@ def run_session(session_dir, duration, lidar, mcu=None, cams=None,
     if cams is not None:
         meta.update(cams.meta())
         meta["camera_slots"] = writer.slots
+    if extra_meta:
+        meta.update(extra_meta)          # 조건 파일 내용, 수집 스크립트 커밋
     meta_path = os.path.join(session_dir, "meta.json")
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -545,6 +547,9 @@ def main():
     ap.add_argument("--port", default=None, help="MCU 시리얼 포트")
     ap.add_argument("--exposure", type=float, default=None)
     ap.add_argument("--gain", type=float, default=None)
+    ap.add_argument("--condition", default=None, metavar="YAML",
+                    help="조건 파일 (conditions/*.yaml). 노출, 카메라별 지연, "
+                         "Phase Lock offset 을 이 파일에서 정한다")
     ap.add_argument("--format", choices=["npy", "png"], default="npy")
     ap.add_argument("--lidar-only", action="store_true",
                     help="MCU/카메라 없이 라이다만 수집")
@@ -561,6 +566,35 @@ def main():
     ap.add_argument("--preview-fps", type=float, default=2.0)
     ap.add_argument("--preview-width", type=int, default=480)
     args = ap.parse_args()
+
+    # ------------------------------------------------------------ 조건 파일
+    # 장비를 건드리기 전에 읽는다. 파일이 틀렸으면 여기서 끝난다.
+    import condition as condition_mod
+    cond = None
+    if args.condition:
+        if args.lidar_only:
+            print("[실패] --condition 과 --lidar-only 는 함께 쓸 수 없습니다.")
+            return 1
+        if args.no_phaselock_auto:
+            print("[실패] --condition 과 --no-phaselock-auto 는 함께 쓸 수 없습니다.")
+            print("       조건 파일의 phaselock_offset_deg 가 offset 을 정합니다. "
+                  "라이다를 건드리지 않으려면 그 값을 null 로 두세요.")
+            return 1
+        try:
+            cond = condition_mod.load(args.condition)
+        except (OSError, condition_mod.ConditionError) as e:
+            print(f"[실패] 조건 파일: {e}")
+            return 1
+        if cond["mode"] != "trigger":
+            print(f"[실패] 조건 {cond['id']} 는 mode: {cond['mode']} 입니다. "
+                  f"record_freerun.py --condition 으로 찍으세요.")
+            return 1
+        print(f"조건 {cond['id']}  ({cond['file']}, "
+              f"sha256 {cond['sha256'][:12]})")
+        print()
+    args.extra_meta = {"repo": condition_mod.repo_state(_ROOT)}
+    if cond is not None:
+        args.extra_meta["condition"] = condition_mod.meta_block(cond)
 
     out_root = os.path.abspath(args.out)
     os.makedirs(out_root, exist_ok=True)
@@ -610,13 +644,42 @@ def main():
         exposure = (args.exposure if args.exposure is not None
                     else sync_cam.DEFAULT_EXPOSURE_US)
         gain = args.gain if args.gain is not None else sync_cam.DEFAULT_GAIN_DB
+        if cond is not None:
+            try:
+                exposure, gain = condition_mod.resolve(
+                    cond, args.exposure, args.gain, sync_cam.DEFAULT_GAIN_DB)
+            except condition_mod.ConditionError as e:
+                print(f"[실패] {e}")
+                return 1
 
         # ------------------------------------------------ 라이다 Phase Lock offset
         # 시차 발사(A)에서는 라이다 통과 순간을 노출 '중앙' 에 맞추려고 offset 을
         # 노출 절반만큼 당긴다 (노출 10 ms → 342°). 노출을 바꾸면 값도 바뀌므로
         # 사람이 lidar_config.py 를 돌리는 대신 여기서 확인하고 맞춘다.
         phase_changed = False
-        if not args.no_phaselock_auto and \
+        if cond is not None:
+            # 조건 파일이 offset 을 정한다. 노출에서 계산한 권장값은 쓰지 않는다.
+            # 맞추지 못하면 그 조건으로 찍을 수 없으므로 멈춘다. 플래시에는
+            # 저장하지 않는다 (조건을 바꿀 때마다 쓰게 되므로).
+            want = cond["phaselock_offset_deg"]
+            if want is None:
+                print("라이다 Phase Lock  조건이 정하지 않음 — 건드리지 않습니다")
+                print()
+            else:
+                import lidar_config
+                state, msg = lidar_config.ensure_phaselock(
+                    args.lidar_ip if args.lidar_ip != "any" else LIDAR_IP,
+                    want, save=False)
+                if state == "failed":
+                    print(f"[실패] 라이다 Phase Lock offset 을 조건값 "
+                          f"{want:.1f}° 로 맞추지 못했습니다 ({msg}).")
+                    return 1
+                phase_changed = state == "changed"
+                print(f"라이다 Phase Lock  {msg}  — "
+                      + ("조건값으로 바꿨습니다 (플래시 저장 안 함)"
+                         if phase_changed else "조건값과 같음"))
+                print()
+        elif not args.no_phaselock_auto and \
                 hasattr(sync_cam, "recommended_phaselock_offset"):
             import lidar_config
             want = sync_cam.recommended_phaselock_offset(exposure)
@@ -716,8 +779,11 @@ def main():
             countdown(args.warmup, "라이다 예열 대기")
 
         # --------------------------------------------------------- 카메라
+        cam_kwargs = {}
+        if cond is not None:
+            cam_kwargs["trigger_delays_us"] = cond["trigger_delay_us"]
         with sync_cam.CameraArray(sns=sns, exposure_us=exposure,
-                                  gain_db=gain) as cams:
+                                  gain_db=gain, **cam_kwargs) as cams:
             writer = SessionWriter(cams.queue, slots, fmt=args.format)
             writer.start()
             if not args.no_preview:
@@ -728,7 +794,11 @@ def main():
                     print(f"[주의] 프리뷰를 열 수 없습니다: {e}")
 
             # Line1 잡음 엣지를 걸러내려면 MCU 가 카메라별 지연을 알아야 한다
-            collect.send_trigger_delays(mcu, cams)
+            dly_ok = collect.send_trigger_delays(mcu, cams)
+            if cond is not None and not dly_ok:
+                print("[실패] MCU 가 조건의 지연을 확인해 주지 않았습니다. "
+                      "이 상태로 찍으면 Line1 기록을 믿을 수 없습니다.")
+                return 1
 
             _run_sessions(args, out_root, lidar, mcu, cams, writer, preview)
 
@@ -762,7 +832,8 @@ def _run_sessions(args, out_root, lidar, mcu, cams, writer, preview, drain=None)
             sd = os.path.join(out_root, f"session_{n:03d}")
             print(f"\n===== session_{n:03d} ({k + 1}/{args.sessions}) =====")
             run_session(sd, args.duration, lidar, mcu, cams, writer,
-                        args.format, preview, pv_int, drain=drain)
+                        args.format, preview, pv_int, drain=drain,
+                        extra_meta=getattr(args, "extra_meta", None))
             if k < args.sessions - 1:
                 print(f"  {args.gap}초 대기")
                 time.sleep(args.gap)

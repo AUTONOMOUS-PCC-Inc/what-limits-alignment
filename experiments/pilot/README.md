@@ -23,10 +23,13 @@ E1 본 수집 전에 하루 동안 하는 확인이다. 계획의 원본은 볼�
 
     python3 tools/preflight.py
     python3 camsync/lidar_config.py                                  # PPS 잠금, 현재 offset
-    python3 camsync/lidar_config.py --phase-lock on --offset 0 --yes
-    python3 tools/record.py --duration 120 --exposure 8000 --no-phaselock-auto
+    python3 camsync/lidar_config.py --backup lidar_before.json       # 현재 설정 보관
+    python3 tools/record.py --duration 120 --condition conditions/e0_static.yaml
     python3 tools/check_session.py sessions/session_001
     python3 tools/sync_report.py sessions/session_001
 
-`--no-phaselock-auto` 를 빼면 `record.py` 가 Phase Lock offset 을 노출 절반만큼
-당긴다. 그러면 조건 ② 가 아니라 네 대 모두 노출 중앙 보정을 한 상태가 된다.
+조건 파일이 노출, 카메라별 지연, Phase Lock offset(0°) 을 정한다. 3단계는
+`conditions/e1_c2_azimuth_delay.yaml` 을 쓴다.
+
+조건 파일 없이 `record.py` 를 돌리면 Phase Lock offset 이 노출 절반만큼
+당겨진다. 그러면 조건 ② 가 아니라 네 대 모두 노출 중앙 보정을 한 상태가 된다.

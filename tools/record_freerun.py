@@ -73,6 +73,7 @@ sys.path.insert(0, _HERE)
 sys.path.insert(0, _LIB)
 
 from lidar_capture import VelodyneCapture, DATA_PORT, POSITION_PORT  # noqa: E402
+import condition as condition_mod  # noqa: E402
 from record import (SessionWriter, lidar_preflight,  # noqa: E402
                     print_lidar_preflight, load_daheng, LIDAR_IP,
                     DEFAULT_DAHENG_WS)
@@ -291,7 +292,8 @@ class FreeRunArray:
 # ===========================================================================
 #  세션 하나
 # ===========================================================================
-def run_session(session_dir, duration, lidar, cams, writer, fps):
+def run_session(session_dir, duration, lidar, cams, writer, fps,
+                extra_meta=None):
     os.makedirs(session_dir, exist_ok=True)
 
     meta = {
@@ -305,6 +307,8 @@ def run_session(session_dir, duration, lidar, cams, writer, fps):
     }
     meta.update(cams.meta())
     meta["camera_slots"] = writer.slots
+    if extra_meta:
+        meta.update(extra_meta)          # 조건 파일 내용, 수집 스크립트 커밋
     meta_path = os.path.join(session_dir, "meta.json")
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -430,6 +434,9 @@ def main():
     ap.add_argument("--exposure", type=float, default=None,
                     help="노출(us). 생략하면 sync_cam 기본값")
     ap.add_argument("--gain", type=float, default=None, help="게인(dB)")
+    ap.add_argument("--condition", default=None, metavar="YAML",
+                    help="조건 파일 (conditions/*.yaml, mode: freerun). "
+                         "노출과 프레임레이트를 이 파일에서 정한다")
     ap.add_argument("--pixel-format", default=None,
                     choices=["BayerGB8", "BayerGB10", "BayerGB12"],
                     help="비트깊이. 생략하면 sync_cam.PIXEL_FORMAT "
@@ -440,6 +447,30 @@ def main():
                     help="rosbag2 변환 없이 원본만 남긴다")
     ap.add_argument("--storage", default="sqlite3", choices=["sqlite3", "mcap"])
     args = ap.parse_args()
+
+    cond = None
+    if args.condition:
+        try:
+            cond = condition_mod.load(args.condition)
+        except (OSError, condition_mod.ConditionError) as e:
+            print(f"[실패] 조건 파일: {e}")
+            return 1
+        if cond["mode"] != "freerun":
+            print(f"[실패] 조건 {cond['id']} 는 mode: {cond['mode']} 입니다. "
+                  f"record.py --condition 으로 찍으세요.")
+            return 1
+        if cond["phaselock_offset_deg"] is not None:
+            print("[실패] 이 도구는 라이다 설정을 바꾸지 않습니다. 조건의 "
+                  "phaselock_offset_deg 를 null 로 두세요.")
+            return 1
+        if cond["fps"] is not None:
+            args.fps = cond["fps"]
+        print(f"조건 {cond['id']}  ({cond['file']}, "
+              f"sha256 {cond['sha256'][:12]})")
+        print()
+    extra_meta = {"repo": condition_mod.repo_state(_ROOT)}
+    if cond is not None:
+        extra_meta["condition"] = condition_mod.meta_block(cond)
 
     out_root = os.path.abspath(args.out)
     os.makedirs(out_root, exist_ok=True)
@@ -455,6 +486,13 @@ def main():
     exposure = (args.exposure if args.exposure is not None
                 else sync_cam.DEFAULT_EXPOSURE_US)
     gain = args.gain if args.gain is not None else sync_cam.DEFAULT_GAIN_DB
+    if cond is not None:
+        try:
+            exposure, gain = condition_mod.resolve(
+                cond, args.exposure, args.gain, sync_cam.DEFAULT_GAIN_DB)
+        except condition_mod.ConditionError as e:
+            print(f"[실패] {e}")
+            return 1
 
     import gxipy as gx
     dm = gx.DeviceManager()
@@ -525,7 +563,7 @@ def main():
                     print(f"\n===== session_{n:03d} "
                           f"({k + 1}/{args.sessions}) =====")
                     run_session(sd, args.duration, lidar, cams, writer,
-                                args.fps)
+                                args.fps, extra_meta=extra_meta)
                     done.append(sd)
                     if k < args.sessions - 1:
                         print(f"  {args.gap}초 대기")

@@ -1,0 +1,16 @@
+# CAM<N> 은 물리 슬롯(sync_cam.CAMERA_SNS 순서)이다.
+#   CAM1 오른쪽 90° · CAM2 왼쪽 270° · CAM3 앞 0° · CAM4 뒤 180°
+# 노출 8 ms 는 시험 촬영 설정이다. 본 수집의 노출이 정해지면 이 파일을 고쳐 커밋한다.
+# gain_db 가 null 이면 --gain 값(없으면 기본값)을 쓰고, 실제 값은 meta.json 에 남는다.
+id: e0
+name: 정지 측정
+mode: trigger
+exposure_us: 8000
+gain_db: null
+trigger_delay_us:
+  CAM1: 25000
+  CAM2: 75000
+  CAM3: 0
+  CAM4: 50000
+phaselock_offset_deg: 0.0
+note: E0. 조건 ②와 같은 설정으로 차와 장면을 세워 두고 잰다.

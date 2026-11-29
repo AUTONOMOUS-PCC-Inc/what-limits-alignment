@@ -341,7 +341,7 @@ def _reader_loop(cam, q, stats, latest, stop_evt):
 # ===========================================================================
 class TriggerCamera:
     def __init__(self, dm, sn, cam_idx, queue, latest, exposure_us, gain_db,
-                 slot=None):
+                 slot=None, trigger_delay_override_us=None):
         self.sn = sn
         self.idx = cam_idx                 # 큐/프리뷰 인덱스 (0 부터, 연결된 것만)
         # 물리 슬롯 = CAMERA_SNS 안에서의 위치 (1 부터). 이 번호가 곧 ESP32 의
@@ -373,14 +373,20 @@ class TriggerCamera:
         _must_enum(rc, "LineSource", "ExposureActive")
 
         # --- 시차 발사: 이 카메라는 FSYNC 뒤 delay 만큼 기다렸다 노출 ---
-        self.trigger_delay_us = trigger_delay_us(self.slot)
+        # 조건 파일이 지연을 주면 그 값을 쓴다. 없으면 방위각 표에서 계산한다.
+        # azimuth_deg 는 카메라가 향한 방향이라 지연과 무관하게 표의 값이다.
+        if trigger_delay_override_us is not None:
+            self.trigger_delay_us = float(trigger_delay_override_us)
+        else:
+            self.trigger_delay_us = trigger_delay_us(self.slot)
         self.azimuth_deg = camera_azimuth_deg(self.slot)
 
         # --- 노출 / 게인 고정 ---
         # 지연 + 노출 + 센서 읽기가 트리거 주기 안에 끝나야 다음 펄스를
         # 받을 수 있다. 가장 늦게 찍는 카메라가 노출 상한을 정한다.
         limit = min(TRIGGER_PERIOD_US * EXPOSURE_SAFETY,
-                    max_exposure_us(self.slot))
+                    TRIGGER_PERIOD_US - self.trigger_delay_us
+                    - READOUT_MARGIN_US)
         if exposure_us > limit:
             raise ValueError(
                 f"{self.name}: 노출 {exposure_us / 1000:.1f} ms 는 너무 깁니다. "
@@ -467,7 +473,11 @@ class TriggerCamera:
 class CameraArray:
     def __init__(self, sns=None, exposure_us=DEFAULT_EXPOSURE_US,
                  gain_db=DEFAULT_GAIN_DB, queue_maxsize=QUEUE_MAXSIZE,
-                 n_cams=0, allow_partial=False):
+                 n_cams=0, allow_partial=False, trigger_delays_us=None):
+        # trigger_delays_us: {슬롯: us}. 주면 방위각 표 대신 이 값을 쓴다
+        # (조건 파일). 연결된 슬롯이 빠져 있으면 __enter__ 에서 거부한다.
+        self.trigger_delays_us = (dict(trigger_delays_us)
+                                  if trigger_delays_us is not None else None)
         self.sns = list(sns) if sns else list(CAMERA_SNS)
         if n_cams:
             self.sns = self.sns[:n_cams]
@@ -509,8 +519,16 @@ class CameraArray:
         self.slots = []
         for i, sn in enumerate(self.sns):
             slot = (CAMERA_SNS.index(sn) + 1) if sn in CAMERA_SNS else (i + 1)
+            override = None
+            if self.trigger_delays_us is not None:
+                if slot not in self.trigger_delays_us:
+                    raise RuntimeError(
+                        f"조건에 CAM{slot} 의 지연이 없습니다 "
+                        f"(받은 슬롯: {sorted(self.trigger_delays_us)}).")
+                override = self.trigger_delays_us[slot]
             cam = TriggerCamera(self._dm, sn, i, self.queue, self.latest,
-                                self._exposure_us, self._gain_db, slot=slot)
+                                self._exposure_us, self._gain_db, slot=slot,
+                                trigger_delay_override_us=override)
             self.cams.append(cam)
             self.slots.append(slot)
             print(f"  {cam.name}  sn={sn}  {cam.width}x{cam.height} "
@@ -518,13 +536,18 @@ class CameraArray:
                   f"gain={cam.gain_db:.1f}dB")
 
         # --- 시차 발사 요약 + 라이다 Phase Lock 권장값 ---
-        if STAGGERED_TRIGGER:
+        if self.trigger_delays_us is not None:
+            print("조건 파일의 지연: " + " · ".join(
+                f"{c.name} +{c.trigger_delay_us / 1000:g} ms"
+                for c in self.cams))
+        elif STAGGERED_TRIGGER:
             print("시차 발사 (라이다가 지나갈 때 하나씩): " + " · ".join(
                 f"{c.name} +{c.trigger_delay_us / 1000:.0f} ms"
                 for c in self.cams))
         else:
             print("동시 발사 (STAGGERED_TRIGGER = False)")
-        if self.cams:
+        # 조건 파일을 쓸 때는 offset 도 조건이 정하므로 권장값을 내지 않는다.
+        if self.cams and self.trigger_delays_us is None:
             exp = self.cams[0].exposure_us
             off = recommended_phaselock_offset(exp)
             print(f"라이다 Phase Lock offset 권장 {off:.1f}° "
@@ -559,6 +582,9 @@ class CameraArray:
                         "activation": "RisingEdge",
                         "line1_source": "ExposureActive",
                         "staggered": STAGGERED_TRIGGER,
+                        "delay_source": ("condition"
+                                         if self.trigger_delays_us is not None
+                                         else "azimuth_table"),
                         "readout_margin_us": READOUT_MARGIN_US},
             "recommended_phaselock_offset_deg": (
                 recommended_phaselock_offset(self.cams[0].exposure_us)
