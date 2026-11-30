@@ -11,10 +11,12 @@ CONFIG_PATH = os.path.join(HERE, "board.json")
 
 
 class Board:
-    def __init__(self, cols, rows, square_size_mm):
+    def __init__(self, cols, rows, square_size_mm, shape_mm=None):
         self.cols = int(cols)          # inner corners across
         self.rows = int(rows)          # inner corners down
         self.square = float(square_size_mm)
+        # 코너마다 보드 평면에서 벗어난 양(mm). None 이면 평면으로 본다.
+        self.shape_mm = None if shape_mm is None else np.asarray(shape_mm, np.float32)
 
     @property
     def size(self):
@@ -24,20 +26,48 @@ class Board:
     def n_corners(self):
         return self.cols * self.rows
 
-    def object_points(self):
-        """3D corner coordinates on the Z=0 board plane, in millimetres."""
+    def object_points(self, flat=False):
+        """3D corner coordinates in millimetres.
+
+        The board is NOT assumed flat. ``shape_mm`` holds a measured
+        out-of-plane offset per corner (the board's own warp), and it goes into
+        z. Assuming a flat board when it is not biases the focal length: on this
+        rig, a measured 11.5 mm cylindrical warp over the 1080 mm width pulled
+        fx from 2055 down to 1957, a 4.6 % error. Pass ``flat=True`` only to
+        reproduce the old flat-board behaviour.
+        """
         objp = np.zeros((self.rows * self.cols, 3), np.float32)
         objp[:, :2] = np.mgrid[0:self.cols, 0:self.rows].T.reshape(-1, 2)
-        return objp * self.square
+        objp *= self.square
+        if not flat and self.shape_mm is not None:
+            objp[:, 2] = self.shape_mm
+        return objp
+
+    def is_planar(self):
+        return self.shape_mm is None
 
     def __repr__(self):
-        return f"Board({self.cols}x{self.rows} inner corners, {self.square:g} mm squares)"
+        w = ("flat" if self.shape_mm is None
+             else f"warp {np.ptp(self.shape_mm):.1f} mm p-p")
+        return (f"Board({self.cols}x{self.rows} inner corners, "
+                f"{self.square:g} mm squares, {w})")
 
 
-def load_board(path=CONFIG_PATH):
+SHAPE_PATH = os.path.join(HERE, "board_shape.npy")
+
+
+def load_board(path=CONFIG_PATH, shape_path=SHAPE_PATH, flat=False):
     with open(path, "r", encoding="utf-8") as f:
         cfg = json.load(f)
-    return Board(cfg["cols"], cfg["rows"], cfg["square_size_mm"])
+    shape = None
+    if not flat and shape_path and os.path.exists(shape_path):
+        shape = np.load(shape_path)
+        if shape.size != cfg["cols"] * cfg["rows"]:
+            raise ValueError(
+                f"{shape_path} 의 코너 수({shape.size})가 board.json 의 "
+                f"{cfg['cols']}x{cfg['rows']}={cfg['cols'] * cfg['rows']} 와 다릅니다. "
+                "보드를 바꿨다면 형상을 다시 재야 합니다.")
+    return Board(cfg["cols"], cfg["rows"], cfg["square_size_mm"], shape)
 
 
 _SB_FLAGS = cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY | cv2.CALIB_CB_NORMALIZE_IMAGE

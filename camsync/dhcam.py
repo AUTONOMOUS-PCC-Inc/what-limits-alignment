@@ -94,6 +94,18 @@ class DahengCamera:
         # costs ~15 ms on a 2048x1200 frame, cvtColor ~2 ms.
         return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
 
+    def set_exposure(self, us):
+        """노출을 직접 지정한다 (자동 노출은 끈다). 실제 적용값을 돌려준다."""
+        _try(self._rc, "ExposureAuto", "Off")
+        _try_float(self._rc, "ExposureTime", float(us))
+        return _read_float(self._rc, "ExposureTime")
+
+    def set_gain(self, db):
+        """게인을 직접 지정한다 (자동 게인은 끈다). 실제 적용값을 돌려준다."""
+        _try(self._rc, "GainAuto", "Off")
+        _try_float(self._rc, "Gain", float(db))
+        return _read_float(self._rc, "Gain")
+
     def exposure_gain(self):
         """Current (exposure_us, gain_db) -- auto modes settle a second or two in."""
         return (_read_float(self._rc, "ExposureTime"), _read_float(self._rc, "Gain"))

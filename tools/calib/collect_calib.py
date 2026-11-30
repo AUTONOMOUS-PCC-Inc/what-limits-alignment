@@ -19,6 +19,7 @@ import json
 import os
 import socket
 import struct
+import sys
 import threading
 import time
 
@@ -26,6 +27,18 @@ import cv2
 import numpy as np
 
 import aruco_target as AT
+
+# 체커보드 검출은 camsync/board.py 를 쓴다. findChessboardCornersSB 가 고전
+# 검출기 + CALIB_CB_FAST_CHECK 보다 이 카메라 프레임에서 약 2.5배 빠르고,
+# 실패하면 고전 검출기로 한 번 더 시도한다 (board.py 주석 참고).
+_CAMSYNC = os.path.join(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__)))), "camsync")
+if _CAMSYNC not in sys.path:
+    sys.path.insert(0, _CAMSYNC)
+try:
+    import board as BOARD
+except ImportError:
+    BOARD = None
 
 # ---------------- VLP-16 파싱 ----------------
 VLP16_VERT_DEG = np.array([-15, 1, -13, 3, -11, 5, -9, 7, -7, 9, -5, 11, -3, 13, -1, 15], dtype=np.float64)
@@ -98,9 +111,22 @@ class LidarReceiver(threading.Thread):
         self.running = False
 
 
+def _gray_world(bgr):
+    """회색 세계 가정 화이트 밸런스.
+
+    채널 **평균**으로 이득을 낸다. 분위수(99.5% 등)를 쓰면 밝은 장면에서
+    세 채널이 모두 최대값에 붙어 이득이 1 로 수렴하고 색이 안 잡힌다.
+    """
+    m = bgr[::4, ::4].reshape(-1, 3).mean(axis=0)
+    if np.any(m < 1.0):
+        return bgr
+    g = m.mean() / m
+    return np.clip(bgr.astype(np.float32) * g, 0, 255).astype(np.uint8)
+
+
 # ---------------- Daheng 카메라 ----------------
 class DahengCam:
-    def __init__(self, index=None, sn=None, exposure=None):
+    def __init__(self, index=None, sn=None, exposure=None, wb=True):
         import gxipy as gx
         self.gx = gx
         self.dm = gx.DeviceManager()
@@ -122,6 +148,18 @@ class DahengCam:
                 self.cam.ExposureTime.set(float(exposure))
             except Exception as e:
                 print(f"[경고] 노출 설정 실패({e}). 카메라 현재 설정을 그대로 씁니다.")
+        # --- 화이트 밸런스 ---
+        # raw.convert("RGB") 는 디모자이크만 한다. Bayer 는 초록 화소가 두 배라
+        # 그대로 두면 화면이 초록으로 뜬다. 카메라의 자동 WB 를 먼저 쓰고,
+        # 그 노드가 없거나 쓰기 불가면 read() 에서 소프트웨어로 맞춘다.
+        self.sw_wb = bool(wb)
+        if wb:
+            try:
+                self.cam.BalanceWhiteAuto.set(gx.GxAutoEntry.CONTINUOUS)
+                self.sw_wb = False
+                print("[WB] 카메라 자동 화이트 밸런스 사용")
+            except Exception:
+                print("[WB] 카메라 자동 WB 를 쓸 수 없어 소프트웨어로 맞춥니다")
         self.cam.stream_on()
 
     def read(self):
@@ -131,7 +169,8 @@ class DahengCam:
         rgb = raw.convert("RGB")
         if rgb is None:
             return None
-        return cv2.cvtColor(rgb.get_numpy_array(), cv2.COLOR_RGB2BGR)
+        bgr = cv2.cvtColor(rgb.get_numpy_array(), cv2.COLOR_RGB2BGR)
+        return _gray_world(bgr) if self.sw_wb else bgr
 
     def set_exposure(self, us):
         """실행 중 노출 변경. 자동노출이 켜져 있으면 먼저 끈다."""
@@ -183,6 +222,8 @@ def main():
     p.add_argument("--auto-hold", type=float, default=1.2,
                    help="자동 촬영 전 정지 유지 시간(초)")
     p.add_argument("--out", default="calib_data")
+    p.add_argument("--no-wb", action="store_true",
+                   help="화이트 밸런스를 끈다 (초록 끼가 남는 원본 그대로)")
     args = p.parse_args()
 
     target = detector = None
@@ -207,7 +248,8 @@ def main():
 
     lidar = LidarReceiver(args.lidar_port)
     lidar.start()
-    cam = DahengCam(index=args.cam_index, sn=args.cam_sn, exposure=args.exposure)
+    cam = DahengCam(index=args.cam_index, sn=args.cam_sn, exposure=args.exposure,
+                    wb=not args.no_wb)
 
     idx = len([f for f in os.listdir(out_dir) if f.endswith(".png")])
     last_pkt, last_t, pps = 0, time.time(), 0.0
@@ -278,10 +320,32 @@ def main():
                             cv2.putText(view, f"dist {dist:.2f} m   reproj {rms:.1f} px",
                                         (10, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2)
             else:
-                gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-                found, corners = cv2.findChessboardCorners(gray, board, cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_FAST_CHECK)
+                # 원본 해상도에서 검출한다. 절반으로 줄이면 3 m 거리의 보드는
+                # 코너 간격이 좁아져 놓치는 일이 많다.
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                if BOARD is not None:
+                    _b = BOARD.Board(board[0], board[1], 1.0)
+                    # fast=False 가 _SB_FLAGS(EXHAUSTIVE|ACCURACY|NORMALIZE)를
+                    # 쓰는 쪽이다. 실측에서 fast=True 보다 느리지 않고(95 ms 내외)
+                    # 깨끗한 큰 보드에서 3초까지 걸리는 현상도 없다.
+                    corners = BOARD.find_corners(gray, _b, fast=False)
+                    found = corners is not None
+                else:
+                    found, corners = cv2.findChessboardCorners(
+                        gray, board,
+                        cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE)
                 if found:
-                    cv2.drawChessboardCorners(view, board, corners, found)
+                    # 노출 판단은 화면 전체가 아니라 보드 영역으로 한다.
+                    u = corners.reshape(-1, 2)
+                    x0, x1 = max(0, int(u[:, 0].min())), min(gray.shape[1], int(u[:, 0].max()))
+                    y0, y1 = max(0, int(u[:, 1].min())), min(gray.shape[0], int(u[:, 1].max()))
+                    if x1 > x0 and y1 > y0:
+                        b = gray[y0:y1, x0:x1]
+                        board_stats = (float(b.mean()),
+                                       100.0 * float((b >= 250).mean()),
+                                       board[0] * board[1])
+                    cv2.drawChessboardCorners(view, board,
+                                              (corners * 0.5).astype('float32'), found)
 
             now = time.time()
             if now - last_t >= 1.0:

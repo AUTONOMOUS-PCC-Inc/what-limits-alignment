@@ -1,6 +1,6 @@
 {
-  "cols": 9,
-  "rows": 8,
-  "square_size_mm": 123.0,
-  "_comment": "cols/rows = INNER corner counts, NOT squares -- 9 across, 8 down, as the board is held in captures/. That is a 10 x 9 square board (the same board called 9 x 10 when stood the other way up). Grid confirmed by detect_board_size.py on calib_003.png; square_size_mm is a measured value, not the nominal print size."
+  "cols": 8,
+  "rows": 6,
+  "square_size_mm": 120.0,
+  "_comment": "cols/rows = INNER corner counts, NOT squares -- 8 across, 6 down. That is a 9 x 7 square board, 1080 x 840 mm of pattern. Confirmed 2026-11-29: the grid by exhaustive findChessboardCornersSB search on a CAM2 frame (8x6 was the largest that detected; the previous 9x8 entry did not detect at all), and square_size_mm by the user measuring the board with a ruler -- 120 mm in both directions. The previous 123.0 mm came from an older board. A free-aspect solve put the cell height/width ratio at 0.98 with RMS 1.0053 px vs 1.0099 px at 1.00, i.e. no real asymmetry: the cells are square."
 }
