@@ -1,0 +1,50 @@
+{
+  "laser": "On",
+  "returns": "Strongest",
+  "rpm": 600,
+  "fov": {
+    "start": 0,
+    "end": 359
+  },
+  "gpsctl": {
+    "gpsrxv": "Off"
+  },
+  "ppsctl": {
+    "delay": "5",
+    "gpsrxv": "Off",
+    "ppslck": "Off"
+  },
+  "phaselock": {
+    "enabled": "On",
+    "offset": "34560"
+  },
+  "host": {
+    "addr": "255.255.255.255",
+    "dport": "2368",
+    "tport": "8308",
+    "udpcs": "Off"
+  },
+  "net": {
+    "addr": "192.168.1.201",
+    "mask": "255.255.255.0",
+    "gateway": "192.168.1.1",
+    "dhcp": "Off",
+    "mac_addr": "60-76-88-f0-3d-f3"
+  },
+  "active_net": {
+    "addr": "192.168.1.201",
+    "mask": "255.255.255.0",
+    "gateway": "192.168.1.1",
+    "dhcp": "Off",
+    "mac_addr": "60-76-88-f0-3d-f3"
+  },
+  "detthr": 20,
+  "dynthrsw": 20,
+  "show_advanced": "Off",
+  "disperser": {
+    "level": 0
+  },
+  "laserpwr": {
+    "extpwren": "Off"
+  }
+}

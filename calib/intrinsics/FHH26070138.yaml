@@ -1,0 +1,42 @@
+%YAML:1.0
+---
+camera_serial: FHH26070138
+camera_name: CAM2
+camera_position: left
+camera_model: MER2-240-159U3C
+image_width: 2048
+image_height: 1200
+camera_matrix: !!opencv-matrix
+   rows: 3
+   cols: 3
+   dt: d
+   data: [ 2.0547727841097417e+03, 0., 1.0392534984497063e+03, 0.,
+       2.0553522943736411e+03, 5.4803414790322540e+02, 0., 0., 1. ]
+distortion_coefficients: !!opencv-matrix
+   rows: 1
+   cols: 5
+   dt: d
+   data: [ 2.4298167540160051e-02, -1.3638346749647465e-01,
+       -1.0245445126274169e-02, 3.0989192946381441e-03,
+       1.5736173759997008e-01 ]
+distortion_model: plumb_bob_5
+rms_reprojection_error: 7.6456887691265207e-01
+n_views: 65
+board_cols: 8
+board_rows: 6
+square_size_mm: 120.
+board_warp_pp_mm: 1.1553935050964355e+01
+calibrated_on: "2026-11-29"
+
+# 2026-11-29 재장착 뒤 재측정. 시리얼을 함께 기록했다 (예전 cam1~4.yaml 은
+# 시리얼이 없어 어느 물리 카메라인지 알 수 없었다).
+#
+# 보드를 평면으로 가정하면 안 된다. 이 보드는 가로 방향으로 11.6 mm 굽어 있고
+# (1080 mm 폭의 약 1%), 평면으로 풀면 fx 가 1956.6 으로 나온다 -- 참값보다 4.6% 낮다.
+# 형상(camsync/board_shape.npy)을 물체점 z 에 넣고 풀어 fx 2054.8 를 얻었다.
+# 자세를 절반씩 갈라 따로 푼 형상의 상관계수가 +0.987 이라 과적합이 아니고,
+# 예전 저장소 cam3.yaml 의 fx 2055.95 와 0.06% 안에서 일치한다.
+#
+# RMS 0.7646 px 는 예전 0.278 px 보다 높다. 남은 오차는 기울기와 약하게
+# (+0.29) 상관하고 두 번째 촬영 묶음(pose_027~039)에 몰려 있어, 들 때마다 보드
+# 휨이 조금씩 달라지는 것으로 보인다. 선명도와는 상관이 없다(-0.13).
