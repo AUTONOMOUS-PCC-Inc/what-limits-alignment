@@ -410,6 +410,18 @@ def print_lidar_preflight(info):
 # ===========================================================================
 #  세션 하나
 # ===========================================================================
+# 바깥에서 세션을 일찍, 그러나 깨끗하게 끝내고 싶을 때 세운다.
+# Ctrl-C 로 끊으면 run_session 이 meta.json 요약(프레임 수, 라이다 통계,
+# MCU 계수)을 쓰기 전에 빠져나간다. 이 신호는 루프만 빠져나가게 해서
+# 뒤쪽 정리와 기록이 그대로 돈다. record_drive.py 가 쓴다.
+STOP_REQUEST = threading.Event()
+
+# 감싸서 부르는 쪽(record_pass.py 의 GUI)이 미리보기를 그리려면 살아 있는
+# CameraArray 가 필요하다. CameraArray 에 들어가는 순간 여기에 꽂아 둔다.
+# cams.latest 는 {슬롯 인덱스: (frame_id, ndarray)} 로 최신 프레임을 들고 있다.
+CURRENT_CAMS = None
+
+
 def run_session(session_dir, duration, lidar, mcu=None, cams=None,
                 writer=None, fmt="npy", preview=None, preview_interval=0.5,
                 drain=None, extra_meta=None):
@@ -455,9 +467,14 @@ def run_session(session_dir, duration, lidar, mcu=None, cams=None,
         print(f"  라이다만 {duration}초 수집")
 
     next_draw = 0.0
+    stopped_early = False
     while True:
         el = time.time() - t_start
         if el >= duration:
+            break
+        if STOP_REQUEST.is_set():
+            stopped_early = True
+            print("\n  정지 요청 받음")
             break
         if el >= next_draw:
             next_draw = el + preview_interval
@@ -495,6 +512,8 @@ def run_session(session_dir, duration, lidar, mcu=None, cams=None,
 
     # --- 요약을 meta.json 에 덧붙인다 ---
     meta["stopped"] = datetime.now().isoformat(timespec="seconds")
+    meta["actual_duration_s"] = round(time.time() - t_start, 2)
+    meta["stopped_early"] = stopped_early
     meta["lidar"].update(lidar_summary or {})
     if writer is not None:
         meta["frames_written"] = {writer.dirname(i): n
@@ -595,6 +614,14 @@ def main():
     args.extra_meta = {"repo": condition_mod.repo_state(_ROOT)}
     if cond is not None:
         args.extra_meta["condition"] = condition_mod.meta_block(cond)
+    # 감싸서 부르는 쪽(record_drive.py)이 meta.json 에 남기고 싶은 값.
+    # argparse 로는 받을 수 없어 환경변수로 받는다.
+    _extra = os.environ.get("RECORD_EXTRA_META")
+    if _extra:
+        try:
+            args.extra_meta.update(json.loads(_extra))
+        except ValueError as e:
+            print(f"[주의] RECORD_EXTRA_META 를 읽지 못했습니다: {e}")
 
     out_root = os.path.abspath(args.out)
     os.makedirs(out_root, exist_ok=True)
@@ -784,6 +811,8 @@ def main():
             cam_kwargs["trigger_delays_us"] = cond["trigger_delay_us"]
         with sync_cam.CameraArray(sns=sns, exposure_us=exposure,
                                   gain_db=gain, **cam_kwargs) as cams:
+            global CURRENT_CAMS
+            CURRENT_CAMS = cams
             writer = SessionWriter(cams.queue, slots, fmt=args.format)
             writer.start()
             if not args.no_preview:

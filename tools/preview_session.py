@@ -36,9 +36,23 @@ import vlp16  # noqa: E402
 #   카메라 BayerGB(0,0 이 G, 옆이 B) 에는 cv2.COLOR_BayerGR2BGR 가 맞다.
 #   이름 그대로 BayerGB2BGR 를 쓰면 빨강이 파랑으로 나온다 (2026-09-22 실험 확인).
 BAYER_CV = {
-    "BayerRG8": cv2.COLOR_BayerBG2BGR, "BayerGB8": cv2.COLOR_BayerGR2BGR,
-    "BayerGR8": cv2.COLOR_BayerGB2BGR, "BayerBG8": cv2.COLOR_BayerRG2BGR,
+    "BayerRG": cv2.COLOR_BayerBG2BGR, "BayerGB": cv2.COLOR_BayerGR2BGR,
+    "BayerGR": cv2.COLOR_BayerGB2BGR, "BayerBG": cv2.COLOR_BayerRG2BGR,
 }
+
+
+def _bayer_code(pixfmt):
+    """'BayerGB12' 처럼 비트수가 붙은 이름에서도 변환 코드를 찾는다.
+
+    표에 8 비트 이름만 넣어 두면 이 리그의 BayerGB12 가 걸리지 않아
+    조용히 GRAY2BGR 로 떨어진다. 그러면 디모자이크가 아예 안 되고
+    베이어 모자이크가 흑백으로 보인다 (2026-11-30, session_006 에서 확인).
+    축소해서 보면 모자이크가 평균돼 그럴듯한 흑백 사진처럼 보이기 때문에
+    틀린 줄 모르고 지나가기 쉽다.
+    """
+    if not pixfmt:
+        return None
+    return BAYER_CV.get(pixfmt.rstrip("0123456789"))
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 # cv2.putText 는 한글을 못 그린다 (전부 '?' 로 나온다). 캡션에만 PIL 을 쓴다.
@@ -175,15 +189,23 @@ def render_camera(cam_dir, fid, pixfmt, width, boost=True):
         return None
 
     if arr.ndim == 2:
-        code = BAYER_CV.get(pixfmt)
+        code = _bayer_code(pixfmt)
         arr = (cv2.cvtColor(arr, code) if code
                else cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR))
 
     if boost:
         # 상위 0.5% 를 흰색으로 잡고 감마로 어두운 쪽을 끌어올린다.
-        hi = max(float(np.percentile(arr, 99.5)), 1.0)
+        # 퍼센타일은 **채널마다** 따로 낸다. 셋을 묶어 하나로 내면 화이트
+        # 밸런스가 안 맞는다 — 베이어는 초록 화소가 두 배라 생 데이터의
+        # 초록이 파랑의 2.5 배이고(session_006 실측), 화면이 초록으로 뜬다.
+        axis = (0, 1) if arr.ndim == 3 else None
+        hi = np.maximum(np.percentile(arr, 99.5, axis=axis), 1.0)
         f = np.clip(arr.astype(np.float32) / hi, 0, 1)
         arr = (np.power(f, 0.55) * 255).astype(np.uint8)
+    elif arr.dtype != np.uint8:
+        # 12 비트 raw 를 8 비트로 내린다. 안 그러면 uint16 타일이 섞여
+        # 격자 합성(np.hstack)에서 깨진다.
+        arr = cv2.convertScaleAbs(arr, alpha=255.0 / 4095.0)
 
     h = int(round(width * arr.shape[0] / arr.shape[1]))
     return cv2.resize(arr, (width, h), interpolation=cv2.INTER_AREA)

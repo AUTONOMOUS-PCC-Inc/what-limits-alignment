@@ -11,8 +11,9 @@
       calib_result/<cam>_overlay/  (라이다 점을 영상에 투영한 확인용 이미지)
 
 사용 예)
-  python3 solve_extrinsic.py --data calib_data/CAM4_front --params cam4.yaml --cam-pos 0.20 0.0 -0.10
-  (--yaw 미지정 시 폴더 이름으로 자동: CAM1 +90, CAM2 -90, CAM3 180, CAM4 0)
+  python3 solve_extrinsic.py --data calib_data/CAM2_left --params cam2.yaml --cam-pos -0.006 0.504 -0.290
+  (--yaw 미지정 시 폴더 이름으로 자동: CAM1 -90, CAM2 +90, CAM3 0, CAM4 180
+   = calib/rig.yaml 의 azimuth 를 부호 반전한 값)
 
 좌표계: 라이다 x=앞, y=왼쪽, z=위 / 카메라 x=오른쪽, y=아래, z=앞
 """
@@ -34,7 +35,20 @@ try:
 except ImportError:
     yaml = None
 
-DEFAULT_YAW = {"CAM1": 90.0, "CAM2": -90.0, "CAM3": 180.0, "CAM4": 0.0}
+# 폴더 이름의 CAM 번호로 보는 방향을 추정한다. 정본은 calib/rig.yaml 이고
+# 그 값(라이다 기준, 위에서 볼 때 시계 방향 azimuth)을 여기 수학 관례
+# (반시계 양수)로 옮기면 yaw = -azimuth 다.
+#
+#   rig.yaml            azimuth    yaw
+#   CAM1 오른쪽            90       -90
+#   CAM2 왼쪽             270       +90
+#   CAM3 앞                 0         0
+#   CAM4 뒤               180       180
+#
+# 2026-11-30 수정. 그 전에는 {CAM1: +90, CAM2: -90, CAM3: 180, CAM4: 0} 이었고
+# 이는 예전 리그(CAM2 가 오른쪽, CAM4 가 앞)의 값이라 지금 리그에서는 네 대 모두
+# 틀렸다. CAM2 를 -90 으로 주면 보드를 반대편에서 찾아 122장 중 5장만 통과한다.
+DEFAULT_YAW = {"CAM1": -90.0, "CAM2": 90.0, "CAM3": 0.0, "CAM4": 180.0}
 
 
 # ---------------- 내부 파라미터 로드 ----------------

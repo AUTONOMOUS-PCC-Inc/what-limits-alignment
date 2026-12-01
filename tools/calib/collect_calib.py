@@ -192,6 +192,12 @@ class DahengCam:
         except Exception:
             return None
 
+    def get_gain(self):
+        try:
+            return self.cam.Gain.get()
+        except Exception:
+            return None
+
     def close(self):
         try:
             self.cam.stream_off()
@@ -483,6 +489,17 @@ def main():
                 meta["target_type"] = "checkerboard"
                 meta["board_inner_corners"] = [cols, rows]
                 meta["square_m"] = args.square
+            # 노출·게인은 카메라 휘발성 메모리에만 있다. 전원이 꺼지면 사라져서
+            # 나중에 "그때 그 설정으로 찍자" 가 불가능해진다 (2026-11-29 에 겪음).
+            try:
+                meta["exposure_us"] = cam.get_exposure()
+            except Exception:
+                pass
+            try:
+                meta["gain_db"] = cam.get_gain()
+            except Exception:
+                pass
+            meta["white_balance"] = "sw" if getattr(cam, "sw_wb", False) else "camera_auto"
             json.dump(meta, f, indent=2, ensure_ascii=False)
         print(f"[완료] {out_dir} 에 {idx}개 자세 저장")
 
