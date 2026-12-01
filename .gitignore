@@ -10,3 +10,6 @@ snapshot.png
 
 __pycache__/
 *.pyc
+
+# 보드 휨 형상은 보정 재현에 필요해 예외로 둔다
+!camsync/board_shape.npy
