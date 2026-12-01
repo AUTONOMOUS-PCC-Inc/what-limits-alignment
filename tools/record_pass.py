@@ -50,6 +50,7 @@ for _p in (HERE, os.path.join(_ROOT, "camsync")):
 import record  # noqa: E402
 
 SPEEDS = {ord("1"): 1.0, ord("2"): 1.4, ord("3"): 2.5}
+TARGET_MEAN = 80.0       # 늘린 뒤 8비트 화면 평균 밝기
 DETECT_EVERY = 0.4       # 미리보기에서 코너를 다시 찾는 간격(초)
 DIR_NAME = {"LR": "왼쪽 -> 오른쪽", "RL": "오른쪽 -> 왼쪽"}
 
@@ -131,6 +132,22 @@ def latest_frame(slot_idx):
     return item[1]
 
 
+def stretch8(arr):
+    """12비트 원본을 8비트로 줄이되 어두운 장면은 밝기를 늘린다.
+
+    그냥 >> 4 하면 하위 4비트를 버린다. 노출 8 ms, 게인 상한(16 dB)인 주차장
+    에서는 원본 평균이 93/4095 라 8비트로 5.8/255 가 되어 화면이 검다
+    (2026-12-01 session_007). 99.5 분위수가 220 이 되도록 늘리면 버리던 비트를
+    쓴다. 저장되는 원본은 건드리지 않는다.
+    """
+    # 분위수가 아니라 평균으로 맞춘다. 주차장에서는 천장 형광등이 99.5 분위수를
+    # 차지해 분위수 기준으로는 거의 안 밝아진다 (17/255 에 그쳤다). 조명은
+    # 포화되게 두고 장면 평균을 TARGET_MEAN 으로 올린다.
+    k = TARGET_MEAN / max(float(arr[::8, ::8].mean()), 1.0)
+    k = min(max(k, 1.0 / 16.0), 4.0)        # 최대 64배(=>>4 대비)까지만
+    return np.clip(arr.astype(np.float32) * k, 0, 255).astype(np.uint8)
+
+
 def to_bgr8(arr):
     """BayerGB12/8 또는 이미 BGR 인 배열을 8비트 BGR 로.
 
@@ -145,9 +162,11 @@ def to_bgr8(arr):
     if arr.ndim == 3:
         bgr = arr if arr.dtype == np.uint8 else cv2.convertScaleAbs(arr, alpha=1 / 16)
     else:
-        a = arr if arr.dtype == np.uint8 else (arr >> 4).astype(np.uint8)
+        a = arr if arr.dtype == np.uint8 else stretch8(arr)
         try:
-            bgr = cv2.cvtColor(a, cv2.COLOR_BayerGB2BGR)
+            # 카메라 BayerGB(0,0 이 G, 옆이 B)에는 OpenCV 의 BayerGR 코드가 맞다
+            # (collect.py 의 표 참고). BayerGB 코드를 쓰면 빨강과 파랑이 뒤바뀐다.
+            bgr = cv2.cvtColor(a, cv2.COLOR_BayerGR2BGR)
         except Exception:
             return cv2.cvtColor(a, cv2.COLOR_GRAY2BGR)
     m = bgr[::8, ::8].reshape(-1, 3).mean(axis=0)

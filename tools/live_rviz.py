@@ -52,6 +52,7 @@ record.py 는 찍어서 디스크에 남기는 도구다. 이 파일은 남기�
     python3 tools/live_rviz.py --no-cams           라이다만
     python3 tools/live_rviz.py --no-rviz           토픽만 (ros2 topic hz 로 확인)
     python3 tools/live_rviz.py --image-scale 0.5   이미지 크게 (대역폭 4배)
+    python3 tools/live_rviz.py --record 60         RViz 창을 60초 녹화하고 스스로 종료
 
   ROS 환경을 source 하지 않아도 된다. rclpy 가 없으면 /opt/ros/<distro>/setup.bash
   를 읽고 스스로 다시 실행한다.
@@ -60,11 +61,14 @@ record.py 는 찍어서 디스크에 남기는 도구다. 이 파일은 남기�
 """
 
 import argparse
+import array
 import glob
 import json
 import os
 import queue
+import re
 import shlex
+import signal
 import socket
 import struct
 import subprocess
@@ -346,6 +350,18 @@ def ros_time(unix_s):
     return t
 
 
+def _u8(buf):
+    """uint8[] 필드에 넣을 값. 반드시 array.array('B') 로 넘긴다.
+
+    bytes 를 그대로 대입하면 rclpy 가 원소를 하나씩 파이썬으로 검사한다
+    (int 인지, 0~255 인지). 450 kB 이미지 한 장에 35 ms, array 로 넘기면
+    0.03 ms 다 (2026-12-01 실측). 그 검사는 GIL 을 쥐고 돌기 때문에
+    네 대 + 2x2 합성 + 포인트클라우드를 합치면 1초에 3초어치가 넘어,
+    화면이 몇 초씩 밀리고 라이다 수신 스레드까지 굶어 패킷을 흘렸다.
+    """
+    return array.array("B", buf)
+
+
 def image_msg(bgr, stamp_s, frame_id):
     m = Image()
     m.header.stamp = ros_time(stamp_s)
@@ -354,7 +370,7 @@ def image_msg(bgr, stamp_s, frame_id):
     m.encoding = "bgr8"
     m.is_bigendian = 0
     m.step = int(bgr.shape[1]) * 3
-    m.data = bgr.tobytes()
+    m.data = _u8(bgr.tobytes())
     return m
 
 
@@ -378,7 +394,7 @@ def cloud_msg(dec, stamp_s, frame_id):
     m.point_step = _CLOUD_DT.itemsize
     m.row_step = m.point_step * n
     m.is_dense = True
-    m.data = rec.tobytes()
+    m.data = _u8(rec.tobytes())
     return m
 
 
@@ -531,6 +547,7 @@ class LiveNode(Node):
         self.ready = queue.Queue(maxsize=40)
         self.cloud_q = queue.Queue(maxsize=8)
         self._small = {}                 # 슬롯 -> 축소 이미지 (quad 용)
+        self._hi = {}                    # 슬롯 -> 채널별 밝기 기준 (보정용)
         self._counts = {"image": 0, "cloud": 0, "late": 0}
         self._last_fid = {}
         self._stop = threading.Event()
@@ -685,9 +702,30 @@ class LiveNode(Node):
             # 상위 0.5% 를 흰색으로 잡고 감마로 어두운 쪽을 끌어올린다.
             # 퍼센타일은 채널마다 따로 낸다 — 셋을 묶으면 화면이 초록으로
             # 뜬다 (베이어는 초록 화소가 두 배다).
-            hi = np.maximum(np.percentile(img, 99.5, axis=(0, 1)), 1.0)
-            f = np.clip(img.astype(np.float32) / hi, 0.0, 1.0)
-            return (np.power(f, 0.55) * 255.0).astype(np.uint8)
+            #
+            # 화소 전체에 float 연산을 돌리면 안 된다. numpy 는 GIL 을 쥔 채
+            # 돌기 때문에 변환 스레드 네 개가 라이다 수신 스레드와 퍼블리시
+            # 타이머를 굶긴다 (2026-12-01 실측: 네 대를 켜면 대당 5.3 Hz,
+            # 라이다 4 회전/s 로 떨어지고 화면이 몇 초씩 밀렸다). 그래서
+            #   - 퍼센타일은 3 화소마다 하나씩 솎아 낸 것으로 구하고
+            #   - 감마는 4096 칸짜리 표를 만들어 화소는 표만 찾게 한다.
+            # 표를 8 비트로 줄인 뒤에 만들면 안 된다. 어두운 쪽 계조가
+            # 감마를 걸기 전에 뭉개진다 (이 리그의 화면은 대부분 어둡다).
+            slot = cam.slot if cam else 0
+            hi = np.maximum(np.percentile(img[::3, ::3], 99.5, axis=(0, 1)),
+                            1.0)
+            prev = self._hi.get(slot)
+            if prev is not None:
+                # 프레임마다 기준이 튀면 화면이 깜빡인다. 앞 값과 섞는다.
+                hi = 0.8 * prev + 0.2 * hi
+            self._hi[slot] = hi
+            idx = np.arange(4096, dtype=np.float32)
+            lut = (np.power(np.clip(idx[None, :] / hi[:, None], 0.0, 1.0),
+                            0.55) * 255.0).astype(np.uint8)      # (3, 4096)
+            out = np.empty(img.shape, np.uint8)
+            for c in range(3):
+                np.take(lut[c], img[..., c], mode="clip", out=out[..., c])
+            return out
         if img.dtype != np.uint8:
             return cv2.convertScaleAbs(img, alpha=255.0 / 4095.0)
         return img
@@ -710,9 +748,14 @@ class LiveNode(Node):
                 slot, fid, stamp, msg, bgr = self.ready.get_nowait()
             except queue.Empty:
                 break
-            self.pub_img[slot].publish(msg)
+            # 보는 쪽이 없는 토픽은 내지 않는다. 한 장이 0.46 MB 라 네 대를
+            # 10 Hz 로 다 내면 18 MB/s 가 DDS 로 나간다. 기본 화면은 2x2
+            # 한 장만 보므로 그 대역폭이 통째로 낭비였다.
+            if self.pub_img[slot].get_subscription_count() > 0:
+                self.pub_img[slot].publish(msg)
             info = self.info_msg.get(slot)
-            if info is not None:
+            if info is not None and \
+                    self.pub_info[slot].get_subscription_count() > 0:
                 info.header.stamp = msg.header.stamp
                 self.pub_info[slot].publish(info)
             self._small[slot] = bgr
@@ -725,7 +768,8 @@ class LiveNode(Node):
                 dec, ts = self.cloud_q.get_nowait()
             except queue.Empty:
                 break
-            self.pub_cloud.publish(cloud_msg(dec, ts, self.LIDAR_FRAME))
+            if self.pub_cloud.get_subscription_count() > 0:
+                self.pub_cloud.publish(cloud_msg(dec, ts, self.LIDAR_FRAME))
             self._counts["cloud"] += 1
 
     def _publish_quad(self):
@@ -735,7 +779,7 @@ class LiveNode(Node):
         창 배치가 설정 파일 하나로는 정해지지 않는다. 2x2 한 장이면
         배치가 항상 같고, 개별 토픽도 그대로 남아 있다.
         """
-        if not self._small:
+        if not self._small or self.pub_quad.get_subscription_count() == 0:
             return
         tiles = []
         for slot in sorted(self.cam_by_slot):
@@ -988,6 +1032,94 @@ Window Geometry:
 
 
 # ===========================================================================
+#  화면 녹화 — RViz 창을 mp4 로
+# ===========================================================================
+def find_rviz_window():
+    """RViz 창의 (x, y, w, h). 못 찾으면 None.
+
+    xwininfo -root -tree 의 줄은 이렇게 생겼다:
+        0x4a00007 "/.../live_rviz.rviz* - RViz": ("rviz2" "rviz2")  1600x1000+0+0  +60+97
+    앞의 WxH 가 크기, 맨 뒤 +X+Y 가 화면 기준 위치다. Qt 가 같은 이름으로
+    1x1 짜리 보조 창을 만들기도 하므로 가장 큰 것을 고른다.
+    """
+    try:
+        out = subprocess.run(["xwininfo", "-root", "-tree"], env=_ENV_BEFORE_CV2,
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    best = None
+    for line in out.splitlines():
+        m = re.search(r'"[^"]*RViz\*?":.*?(\d+)x(\d+)[+-]\d+[+-]\d+'
+                      r'\s+([+-]\d+)([+-]\d+)\s*$', line)
+        if not m:
+            continue
+        w, h, x, y = (int(v) for v in m.groups())
+        if best is None or w * h > best[2] * best[3]:
+            best = (x, y, w, h)
+    return best
+
+
+def screen_size():
+    try:
+        out = subprocess.run(["xwininfo", "-root"], env=_ENV_BEFORE_CV2,
+                             capture_output=True, text=True, timeout=5).stdout
+        w = int(re.search(r"Width:\s*(\d+)", out).group(1))
+        h = int(re.search(r"Height:\s*(\d+)", out).group(1))
+        return w, h
+    except (OSError, subprocess.SubprocessError, AttributeError):
+        return None
+
+
+def start_screen_record(path, seconds, fps=15):
+    """ffmpeg(x11grab) 로 RViz 창을 seconds 초 녹화한다. Popen 을 돌려준다.
+
+    창을 못 찾으면 화면 전체를 찍는다. 창이 화면 밖으로 걸쳐 있으면
+    x11grab 이 거부하므로 화면 안으로 잘라 넣고, H.264(yuv420p)는 가로
+    세로가 짝수여야 해서 홀수면 한 줄 줄인다.
+
+    녹화 중에 창을 옮기거나 다른 창으로 가리면 그대로 찍힌다 — 화면의
+    그 자리를 찍는 것이지 창 내용을 따로 받아 오는 것이 아니다.
+    """
+    scr = screen_size()
+    win = find_rviz_window()
+    if win is None:
+        if scr is None:
+            print("[주의] 화면 크기를 알 수 없어 녹화하지 못합니다.")
+            return None
+        x, y, w, h = 0, 0, scr[0], scr[1]
+        print("[주의] RViz 창을 찾지 못해 화면 전체를 녹화합니다.")
+    else:
+        x, y, w, h = win
+        if scr is not None:
+            x0, y0 = max(x, 0), max(y, 0)
+            w = min(x + w, scr[0]) - x0
+            h = min(y + h, scr[1]) - y0
+            x, y = x0, y0
+    w -= w % 2
+    h -= h % 2
+    if w < 16 or h < 16:
+        print("[주의] 녹화할 영역이 너무 작습니다.")
+        return None
+
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    display = _ENV_BEFORE_CV2.get("DISPLAY", ":0")
+    cmd = ["ffmpeg", "-y", "-loglevel", "error",
+           "-f", "x11grab", "-framerate", str(fps),
+           "-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}",
+           "-t", f"{seconds:g}",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+           "-pix_fmt", "yuv420p", path]
+    try:
+        proc = subprocess.Popen(cmd, env=_ENV_BEFORE_CV2,
+                                stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        print("[주의] ffmpeg 가 없어 녹화하지 못합니다.")
+        return None
+    print(f"\n녹화 시작: {w}x{h} @ {fps} fps, {seconds:g}초 → {path}")
+    return proc
+
+
+# ===========================================================================
 #  main
 # ===========================================================================
 def main():
@@ -1016,7 +1148,23 @@ def main():
     ap.add_argument("--rviz-config", default=DEFAULT_RVIZ)
     ap.add_argument("--duration", type=float, default=0.0,
                     help="이 초가 지나면 스스로 끝낸다 (0 = Ctrl+C 까지)")
+    ap.add_argument("--record", type=float, default=0.0, metavar="초",
+                    help="RViz 창을 이 시간만큼 mp4 로 녹화하고, 끝나면 RViz 와 "
+                         "함께 스스로 종료한다 (0 = 녹화 안 함)")
+    ap.add_argument("--record-out", default=None, metavar="MP4",
+                    help="녹화 파일. 기본은 sessions/live_video/live_<시각>.mp4")
+    ap.add_argument("--record-warmup", type=float, default=10.0, metavar="초",
+                    help="RViz 를 띄운 뒤 녹화를 시작하기까지 기다리는 시간 "
+                         "(창이 뜨고 토픽이 붙을 때까지)")
     args = ap.parse_args()
+    if args.record > 0 and args.no_rviz:
+        print("[실패] --record 는 RViz 창을 찍습니다. --no-rviz 와 함께 쓸 수 "
+              "없습니다.")
+        return 1
+    if args.record > 0 and not args.record_out:
+        args.record_out = os.path.join(
+            _ROOT, "sessions", "live_video",
+            time.strftime("live_%Y%m%d_%H%M%S.mp4"))
 
     import record            # 라이다 점검·MCU 찾기를 그대로 쓴다
 
@@ -1049,7 +1197,8 @@ def main():
                   "잡는 데 1분쯤 걸립니다 — 그 전 회전은 시각이 덜 정확합니다.")
         print()
 
-    node = mcu = cams_ctx = cams = rviz = None
+    node = mcu = cams_ctx = cams = rviz = rec = None
+    rec_tried = False
     rviz_started = 0.0
     exit_code = 0
     try:
@@ -1086,6 +1235,17 @@ def main():
                   ", ".join(f"CAM{s}({sn})" for s, sn in zip(slots, sns)))
             print()
 
+            # 카메라를 MCU 보다 먼저 연다. 이 도구가 이미 돌고 있는데 한 번
+            # 더 실행하면 카메라 열기에서 "The device has been open" 으로
+            # 죽는데, 그 전에 MCU 포트를 열어 버리면 ESP32 가 리셋되어 먼저
+            # 돌던 쪽의 FSYNC 까지 끊긴다 (2026-12-01 에 실제로 그랬다).
+            cams_ctx = sync_cam.CameraArray(
+                sns=sns, exposure_us=cond["exposure_us"],
+                gain_db=(cond["gain_db"] if cond["gain_db"] is not None
+                         else sync_cam.DEFAULT_GAIN_DB),
+                trigger_delays_us=cond["trigger_delay_us"])
+            cams = cams_ctx.__enter__()
+
             # ------------------------------------------------------- MCU
             # 트리거 모드라서 FSYNC 가 없으면 카메라는 한 장도 찍지 않는다.
             port = args.port or record.find_mcu_port()
@@ -1111,12 +1271,6 @@ def main():
                 record.wait_pps_lock(lidar)
             print()
 
-            cams_ctx = sync_cam.CameraArray(
-                sns=sns, exposure_us=cond["exposure_us"],
-                gain_db=(cond["gain_db"] if cond["gain_db"] is not None
-                         else sync_cam.DEFAULT_GAIN_DB),
-                trigger_delays_us=cond["trigger_delay_us"])
-            cams = cams_ctx.__enter__()
             collect.send_trigger_delays(mcu, cams)
 
         # ------------------------------------------------------------ 노드
@@ -1153,6 +1307,26 @@ def main():
             rclpy.spin_once(node, timeout_sec=0.05)
             if args.duration and time.time() - t0 >= args.duration:
                 break
+
+            # 녹화: 창이 뜨고 토픽이 붙을 시간을 준 뒤에 시작한다.
+            if (args.record > 0 and rviz is not None and not rec_tried
+                    and time.time() - rviz_started >= args.record_warmup):
+                rec_tried = True
+                rec = start_screen_record(args.record_out, args.record)
+                if rec is None:
+                    exit_code = 1
+                    break
+            if rec is not None and rec.poll() is not None:
+                ok = rec.returncode == 0 and os.path.exists(args.record_out)
+                size = os.path.getsize(args.record_out) / 1e6 if ok else 0.0
+                print(f"\n녹화 {'완료' if ok else '실패'}"
+                      + (f": {args.record_out} ({size:.1f} MB)" if ok
+                         else f" (ffmpeg 종료코드 {rec.returncode})")
+                      + " — RViz 와 함께 끝냅니다.")
+                if not ok:
+                    exit_code = 1
+                rec = None
+                break
             if rviz is not None and rviz.poll() is not None:
                 # 띄운 직후에 죽은 것은 사람이 창을 닫은 게 아니라 RViz 가
                 # 시작하지 못한 것이다. 그 때문에 수집 쪽까지 끌고 내려가지
@@ -1185,6 +1359,15 @@ def main():
                 rclpy.shutdown()
         except Exception:
             pass
+        if rec is not None and rec.poll() is None:
+            # 도중에 끝나는 경우. SIGINT 를 줘야 ffmpeg 가 mp4 를 마무리한다
+            # (그냥 죽이면 moov 가 안 써져서 재생되지 않는 파일이 남는다).
+            rec.send_signal(signal.SIGINT)
+            try:
+                rec.wait(timeout=10)
+                print(f"녹화 중단 — 여기까지 저장: {args.record_out}")
+            except subprocess.TimeoutExpired:
+                rec.kill()
         if rviz is not None and rviz.poll() is None:
             rviz.terminate()
             try:
