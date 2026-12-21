@@ -172,7 +172,7 @@ calib/rig.yaml              시리얼 ↔ 방향 ↔ 커넥터 ↔ GPIO 대응�
 experiments/pilot/          초기 실험 0 ~ 4 단계 (준비 · 정지 측정 · 시험 촬영 · 짧은 통과 · 기록)
 experiments/e*/             실험별 분석 코드 (아직 비어 있음)
 predictions/                수집 전에 적은 예측. 정본은 연구 노트이고 여기는 사본
-records/                    초기 실험에서 확정한 값의 기록
+records/                    기록. 1_연구팀→개발팀/ 과 2_개발팀→연구팀/ 으로 나눈다
 tests/                      장비 없이 도는 검산
 vendor/gxipy/               Daheng Galaxy SDK 의 파이썬 바인딩
 assets/                     README 용 배너 · 예측값 카드 · 신호 흐름도

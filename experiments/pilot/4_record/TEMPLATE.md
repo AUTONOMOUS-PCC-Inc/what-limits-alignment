@@ -1,6 +1,6 @@
 # 초기 실험 기록 — YYYY-MM-DD
 
-`records/YYYY-MM-DD_pilot.md` 로 복사해 채우고 커밋한다. 수집 뒤에 적으면
+`records/2_개발팀→연구팀/YYYY-MM-DD_pilot.md` 로 복사해 채우고 커밋한다. 수집 뒤에 적으면
 사전 예측의 의미가 없다.
 
 | 항목 | 값 |
