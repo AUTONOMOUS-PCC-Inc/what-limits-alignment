@@ -34,11 +34,20 @@
   라이다 쪽 : 그 프레임의 **노출 중앙 시각** 근처 점만 골라 보드 평면을 찾고 그 중심
 
 보드가 평면이라 **평면 방정식만으로는 잴 수 없다.** 보드가 자기 평면 안에서
-옆으로 움직이면 평면은 그대로다. 그래서 평면이 아니라 **점들의 중심**을 쓴다.
+옆으로 움직이면 평면은 그대로다. 그래서 보드의 **좌우 테두리**를 쓴다: 링마다
+보드 위 점들이 끊기는 양 끝을 찾아 그 중점을 보드 중심으로 본다 (`--center edge`,
+기본).
 
-라이다가 보드를 일부만 긁으면 중심이 한쪽으로 치우친다. 그 치우침은 방향이
-바뀌어도 같은 쪽으로 생기므로 **왕복 차분에서 지워진다** -- 이것이 왕복으로
-찍는 또 하나의 이유다.
+점들의 **무게중심은 쓰면 안 된다** (`--center centroid` 로 예전 방식을 재현할 수
+있다). 라이다는 방위각을 고르게 나눠 쏘므로, 시선에 비스듬한 보드에서는 가까운
+쪽에 점이 더 촘촘히 찍혀 무게중심이 그쪽으로 끌린다. 보드가 카메라를 정면으로
+보고 있어도 화면 가장자리에 있으면 라이다 시선에는 비스듬하다. 그래서 치우침이
+**화면 위치에 따라** 변한다. 2026-12-01 에 "바닥값 b(x) 가 화면을 가로질러 35 mm
+변한다" 고 본 것이 이것이었고, 보정 오차가 아니었다. 정지 자세 121장으로 확인:
+
+    화면 x        0~0.3    0.3~0.45   0.45~0.55   0.55~0.7   0.7~1
+    무게중심 d    -53.4     -32.3       -2.9        +3.6      +18.8  mm
+    테두리 d       -1.7      -1.1       -1.7        +1.5       -0.4  mm
 
 시각 맞추기
 -----------
@@ -71,6 +80,13 @@ WINDOW_US = 60_000.0      # 노출 중앙 시각 ±이만큼의 라이다 점만
 CROP_R = 1.2              # 카메라가 말한 보드 중심에서 이 반경(m) 안만 자른다
 MIN_PTS = 40              # 보드로 인정할 최소 점 수
 MIN_FRAMES = 4            # 한 통과에 이만큼은 있어야 속도를 잰다
+# 판(흰 여백 포함)의 가로 폭(m). 정지 자세 121장에서 라이다 테두리로 잰 중앙값
+# 1212.7 mm (IQR 1209.5~1216.6). 한 번의 훑기에서는 양 끝이 방위각 한 칸의
+# 절반쯤씩 안쪽에서 끊겨 약 1198 mm 로 나온다. 손이나 가림이 낀 링을 거르는 데 쓴다.
+PLATE_W = 1.213
+PLATE_W_TOL = 0.05
+EDGE_GAP = 0.05           # 한 링에서 이웃 점이 이만큼(m) 벌어지면 끊긴 것으로 본다
+EDGE_MIN_RINGS = 3        # 양 끝이 다 잡힌 링이 이만큼은 있어야 한다
 HOUR_US = 3600e6
 _MONO_CACHE = {}
 
@@ -132,8 +148,8 @@ def near_in_hour(ts, t0, half):
     return np.abs(dt) <= half, dt
 
 
-def board_from_lidar(dec, t_lidar_us, center_lidar, Rl2c, tl2c):
-    """노출 중앙 시각 근처에서 보드 점을 찾아 (중심, 평균시각, 점수) 를 준다."""
+def _window(dec, t_lidar_us):
+    """노출 중앙 시각 ±WINDOW_US 안의 점 (xyz, 시각, 링). 없으면 None."""
     # 점 시각은 (정시를 넘기지 않는 한) 단조 증가한다. 그러면 이진 탐색으로
     # 시간 창을 바로 잘라낼 수 있다. 프레임마다 3,400만 점 전체에 마스크를
     # 씌우던 것이 통과 두 개 분석에 수십 분을 쓰게 했다.
@@ -147,14 +163,24 @@ def board_from_lidar(dec, t_lidar_us, center_lidar, Rl2c, tl2c):
         i1 = int(np.searchsorted(ts, t_lidar_us + WINDOW_US, side="right"))
         if i1 - i0 < MIN_PTS:
             return None
-        xyz = dec.xyz[i0:i1].astype(np.float64)
-        ts_win = ts[i0:i1].astype(np.float64)
-    else:
-        sel, dt = near_in_hour(ts.astype(np.float64), t_lidar_us, WINDOW_US)
-        if sel.sum() < MIN_PTS:
-            return None
-        xyz = dec.xyz[sel].astype(np.float64)
-        ts_win = ts[sel].astype(np.float64)
+        return (dec.xyz[i0:i1].astype(np.float64), ts[i0:i1].astype(np.float64),
+                dec.ring[i0:i1])
+    sel, _ = near_in_hour(ts.astype(np.float64), t_lidar_us, WINDOW_US)
+    if sel.sum() < MIN_PTS:
+        return None
+    return dec.xyz[sel].astype(np.float64), ts[sel].astype(np.float64), dec.ring[sel]
+
+
+def board_from_lidar(dec, t_lidar_us, center_lidar, Rl2c, tl2c):
+    """[예전 방식] 보드 점의 무게중심. (중심, 평균시각, 점수) 를 준다.
+
+    시선에 비스듬한 보드에서 가까운 쪽으로 치우친다 (모듈 설명 참조). 비교용으로만
+    남긴다.
+    """
+    win = _window(dec, t_lidar_us)
+    if win is None:
+        return None
+    xyz, ts_win, _ = win
     near = np.linalg.norm(xyz - center_lidar, axis=1) < CROP_R
     if near.sum() < MIN_PTS:
         return None
@@ -168,7 +194,49 @@ def board_from_lidar(dec, t_lidar_us, center_lidar, Rl2c, tl2c):
     return pts.mean(axis=0), float(t_lidar_us + dtp.mean()), int(len(pts))
 
 
-def analyse_pass(p, frames, dec, tb, slot, board, obj, K, D, R, t, verbose):
+def board_from_lidar_edges(dec, t_lidar_us, Rb, tbv, ctr_off, Rl2c, tl2c):
+    """링마다 보드의 좌우 끝을 찾아 그 중점을 보드 중심으로 본다.
+
+    카메라가 본 보드 자세(Rb, tbv)로 라이다 점을 보드 좌표로 옮긴다. 보드 평면
+    근처의 점을 링별로 보드 x 순서로 늘어놓고, 보드 중심을 포함하는 이어진
+    구간의 양 끝을 테두리로 삼는다. 폭이 판 폭과 맞지 않는 링(손, 가림, 화면 밖)은
+    버리고, 남은 링들의 중점·시각의 중앙값을 쓴다.
+
+    양 끝은 서로 다른 시각에 찍히지만, 보드가 등속이면 중점은 두 시각의 평균
+    시각에서의 보드 중심이다. 그래서 빔 시각으로 양 끝 시각의 평균을 준다.
+    (중심[라이다 좌표], 빔 시각, 쓴 링 수) 를 준다.
+    """
+    win = _window(dec, t_lidar_us)
+    if win is None:
+        return None
+    xyz, ts_win, ring = win
+    pb = ((xyz @ Rl2c.T + tl2c) - tbv) @ Rb
+    cx, cy = ctr_off[0], ctr_off[1]
+    m = ((np.abs(pb[:, 2]) < 0.06) & (np.abs(pb[:, 0] - cx) < PLATE_W) &
+         (np.abs(pb[:, 1] - cy) < 0.45))
+    pb, ts_win, ring = pb[m], ts_win[m], ring[m]
+    cen, tm = [], []
+    for r in np.unique(ring):
+        q = ring == r
+        if q.sum() < 20:
+            continue
+        o = np.argsort(pb[q, 0])
+        x, tt = pb[q, 0][o], ts_win[q][o]
+        gaps = np.where(np.diff(x) > EDGE_GAP)[0]
+        for a, b in zip(np.r_[0, gaps + 1], np.r_[gaps, len(x) - 1]):
+            if x[a] < cx < x[b] and abs((x[b] - x[a]) - PLATE_W) < PLATE_W_TOL:
+                cen.append((x[a] + x[b]) / 2.0)
+                tm.append((tt[a] + tt[b]) / 2.0)
+    if len(cen) < EDGE_MIN_RINGS:
+        return None
+    c_board = np.array([float(np.median(cen)), cy, 0.0])
+    c_lid = Rl2c.T @ (Rb @ c_board + tbv - tl2c)
+    _, dtp = near_in_hour(np.array([np.median(tm)]), t_lidar_us, WINDOW_US)
+    return c_lid, float(t_lidar_us + dtp[0]), len(cen)
+
+
+def analyse_pass(p, frames, dec, tb, slot, board, obj, K, D, R, t, verbose,
+                 center="edge"):
     """한 통과의 프레임들을 재어 (d 평균, 속도, 표본 수, 메모) 를 준다."""
     sel = [f for f in frames if p["t_start"] <= f[1] <= p["t_end"]]
     if len(sel) < MIN_FRAMES:
@@ -192,7 +260,10 @@ def analyse_pass(p, frames, dec, tb, slot, board, obj, K, D, R, t, verbose):
         if t_mcu is None:
             continue
         t_lid = float(np.asarray(tb.mcu_to_lidar_us(t_mcu)).ravel()[0])
-        got = board_from_lidar(dec, t_lid, c_lid_cam, R, t)
+        if center == "edge":
+            got = board_from_lidar_edges(dec, t_lid, Rb, tbv.ravel(), ctr_off, R, t)
+        else:
+            got = board_from_lidar(dec, t_lid, c_lid_cam, R, t)
         if got is None:
             continue
         c_lid, t_beam, n = got
@@ -222,6 +293,24 @@ def analyse_pass(p, frames, dec, tb, slot, board, obj, K, D, R, t, verbose):
     v, _ = np.linalg.lstsq(A, s_pos, rcond=None)[0]
 
     d = (Q - P) @ e                   # 카메라 − 라이다, 고정 축 성분 (m)
+
+    # --- 프레임별 이동량: 빔 시각 -> 노출 중앙 사이에 보드가 실제로 간 거리 ---
+    # 통과 평균 속도 v 에 dt 를 곱하면 안 된다. 사람이 들고 걷는 보드는 양 끝에서
+    # 느리고 가운데서 빠르다 (session_017/018: 화면 양 끝 0.5~0.6 m/s, 가운데
+    # 1.1 m/s, 통과 평균 0.83 m/s). dt 가 가장 큰 화면 왼쪽에서 속도를 40% 넘게
+    # 크게 잡게 되어, 맞춤의 k 가 1 보다 작게 나온다 (0.77 ± 0.06). 앞뒤 프레임의
+    # 라이다 위치 세 점을 지나는 2차식으로 그 프레임 근처의 궤적을 잡고, 그
+    # 궤적이 dt 동안 간 거리를 쓴다. 앞뒤 프레임이 없는 프레임은 nan (맞춤에서 뺀다).
+    fids = np.array([r[0] for r in rows])
+    tbm = np.array([r[3] for r in rows], float)        # 빔 시각 (라이다 us)
+    dts = np.array([(r[2] - r[3]) for r in rows]) / 1e6
+    disp = np.full(len(rows), np.nan)
+    for j in range(1, len(rows) - 1):
+        if fids[j + 1] - fids[j - 1] != 2:
+            continue
+        tr = (np.mod(tbm[j - 1:j + 2] - tbm[j] + HOUR_US / 2, HOUR_US) - HOUR_US / 2) / 1e6
+        c = np.polyfit(tr, s_pos[j - 1:j + 2], 2)
+        disp[j] = np.polyval(c, dts[j]) - c[2]
     # 노출 중앙 시각 − 라이다가 보드를 실제로 긁은 평균 시각 (ms).
     # 위치로 재는 tau 와 따로, 시각표만으로 본 값이다. 둘이 맞아야 한다.
     dt_ms = float(np.mean([(r[2] - r[3]) for r in rows]) / 1000.0)
@@ -230,8 +319,8 @@ def analyse_pass(p, frames, dec, tb, slot, board, obj, K, D, R, t, verbose):
                 d_mean=float(d.mean()), d_std=float(d.std()),
                 dist=float(np.linalg.norm(Q.mean(axis=0))),
                 dt_shutter_minus_beam_ms=dt_ms,
-                frames=[[float(r[7]), float((r[2] - r[3]) / 1e6), float(di)]
-                        for r, di in zip(rows, d)]), None
+                frames=[[float(r[7]), float((r[2] - r[3]) / 1e6), float(di), float(mv)]
+                        for r, di, mv in zip(rows, d, disp)]), None
 
 
 def _se(group):
@@ -250,6 +339,10 @@ def main():
     ap.add_argument("--extrinsic", required=True, help="외부 파라미터 json")
     ap.add_argument("--cam", type=int, default=2, help="보드를 찍은 카메라 슬롯")
     ap.add_argument("--passes", help="통과 표시 json (기본: 세션의 passes.json)")
+    ap.add_argument("--center", choices=("edge", "centroid"), default="edge",
+                    help="라이다 쪽 보드 중심을 구하는 법. edge = 링별 좌우 테두리의 "
+                         "중점 (기본). centroid = 점 무게중심 (예전 방식, 화면 위치에 "
+                         "따라 치우친다. 비교용)")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
 
@@ -289,7 +382,7 @@ def main():
     results = []
     for i, p in enumerate(passes):
         r, why = analyse_pass(p, frames, dec, tb, args.cam, board, obj,
-                              K, D, R, t, args.verbose)
+                              K, D, R, t, args.verbose, args.center)
         tag = f"{p['direction']} {p.get('speed_target_mps', 0):.1f}m/s"
         if r is None:
             print(f"  통과 {i:2d} {tag:14s} 제외 — {why}")
@@ -348,19 +441,27 @@ def main():
     # 화면 왼쪽 -36 mm, 오른쪽 -1 mm 로 변했고, 두 방향의 검출 프레임이 화면
     # 위치 평균 0.45 / 0.50 으로 조금 달랐다. 그 차이만으로 b 평균이 3 mm
     # 벌어져 신호(3~4 mm)를 거의 지웠고, "위치로 재면 tau 가 0" 이라는 잘못된
-    # 결론이 나왔다.
+    # 결론이 나왔다. 그 b(x) 는 무게중심 방식의 치우침이었다 (모듈 설명). 테두리
+    # 방식에서는 변화가 5 mm 안팎으로 줄지만, b(x) 항은 그대로 둔다.
     #
-    # 그래서 프레임마다 맞춘다:  d = b0 + b1*x + b2*x^2 + k * (v * dt)
-    #   dt = 그 프레임의 노출 중앙 − 라이다가 보드를 긁은 평균 시각 (시각표)
+    # 그래서 프레임마다 맞춘다:  d = b0 + b1*x + b2*x^2 + k * m
+    #   dt = 그 프레임의 노출 중앙 − 라이다가 보드를 긁은 시각 (시각표)
+    #   m  = 라이다 궤적이 dt 동안 간 거리 (프레임별. analyse_pass 참조).
+    #        통과 평균 속도 × dt 가 아니다.
     #   k  = 위치 어긋남이 시간차에 반응하는 정도. 반응하면 1, 아니면 0.
     # 한 통과 안에서도 dt 가 화면 위치에 따라 변하므로(빔이 화면을 가로지르는
     # 시간) 방향이 같은 프레임들끼리도 k 를 가르는 정보가 있다.
-    F = np.array([(i, r["v"], f[0], f[1], f[2])
+    F = np.array([(i, r["v"], f[0], f[1], f[2], f[3])
                   for i, r in enumerate(results) for f in r["frames"]])
-    pid, vv, xx, dtt, dd = F.T
+    n_all = len(F)
+    F = F[np.isfinite(F[:, 5])]
+    if len(F) < 20:
+        print("\n[실패] 앞뒤 프레임이 이어진 프레임이 20개 미만입니다.")
+        return 1
+    pid, vv, xx, dtt, dd, mm = F.T
 
     def fit(idx, with_dir):
-        cols = [np.ones(len(idx)), xx[idx], xx[idx] ** 2, vv[idx] * dtt[idx]]
+        cols = [np.ones(len(idx)), xx[idx], xx[idx] ** 2, mm[idx]]
         if with_dir:
             cols.append(np.sign(vv[idx]))
         return np.linalg.lstsq(np.c_[tuple(cols)], dd[idx], rcond=None)[0]
@@ -387,16 +488,25 @@ def main():
     x_lo, x_hi = float(np.percentile(xx, 5)), float(np.percentile(xx, 95))
 
     print("\n" + "=" * 62)
-    print(" 프레임 단위 맞춤   d = b(x) + k * v * dt")
+    print(" 프레임 단위 맞춤   d = b(x) + k * m     (m = dt 동안 보드가 간 거리)")
     print("=" * 62)
-    print(f"\n 프레임 {len(F)}개 · 통과 {len(ids)}개 · 화면 x {xx.min():.2f}~{xx.max():.2f}")
+    print(f"\n 프레임 {len(F)}개 (앞뒤가 끊겨 뺀 것 {n_all - len(F)}개) · 통과 {len(ids)}개 · "
+          f"화면 x {xx.min():.2f}~{xx.max():.2f}")
+    v_loc = np.abs(mm / np.where(np.abs(dtt) > 1e-4, dtt, np.nan))
+    print(f" 프레임별 속도  중앙값 {np.nanmedian(v_loc):.2f} m/s "
+          f"(10~90% {np.nanpercentile(v_loc, 10):.2f} ~ {np.nanpercentile(v_loc, 90):.2f}) · "
+          f"통과 평균 {np.abs(vv).mean():.2f} m/s")
     print(f" 셔터−빔 dt  평균 {dt_mean * 1000:+.1f} ms "
           f"(범위 {dtt.min() * 1000:+.1f} ~ {dtt.max() * 1000:+.1f})")
     print(f" 바닥값 b(x)  x={x_lo:.2f} → {bx(x_lo):+.1f} mm · "
           f"x={x_hi:.2f} → {bx(x_hi):+.1f} mm")
     if abs(bx(x_hi) - bx(x_lo)) > 10.0:
-        print("   [주의] 바닥값이 화면을 가로질러 10 mm 넘게 변합니다. 보정(내부·외부")
-        print("          파라미터)에 화면 위치에 따른 오차가 남아 있습니다.")
+        print("   [주의] 바닥값이 화면을 가로질러 10 mm 넘게 변합니다.")
+        if args.center == "centroid":
+            print("          무게중심 방식의 치우침입니다. --center edge 로 다시 재세요.")
+        else:
+            print("          보정(내부·외부 파라미터)에 화면 위치에 따른 오차가 남아 "
+                  "있을 수 있습니다.")
     print(f"\n k = {k1:+.2f} ± {se1:.2f}      (반응하면 1, 안 하면 0)")
     print(f" 방향 상수항을 더하면  k = {k2:+.2f} ± {se2:.2f} · "
           f"방향 상수 {co2[4] * 1000:+.1f} mm")
@@ -426,6 +536,7 @@ def main():
     out = os.path.join(sess, "pass_analysis.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump({"session": os.path.basename(sess), "cam_slot": args.cam,
+                   "lidar_center_method": args.center,
                    "per_pass": results,
                    "pairs_reference_only": [
                        dict(speed_target=q[0], v_measured=q[1], s_m=q[2],
@@ -433,6 +544,7 @@ def main():
                        for q in pairs],
                    "per_frame_fit": dict(
                        n_frames=int(len(F)), n_passes=int(len(ids)),
+                       motion_model="per_frame_lidar_trajectory",
                        k=k1, k_se=se1, k_with_dir=k2, k_with_dir_se=se2,
                        dir_const_m=float(co2[4]), dt_mean_s=dt_mean,
                        b_poly_m=[float(c) for c in co1[:3]],
