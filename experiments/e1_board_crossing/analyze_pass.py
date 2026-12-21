@@ -9,6 +9,11 @@
 입력은 `tools/record_pass.py` 가 만든 세션이다 (프레임 + lidar.pcap +
 `passes.json` 의 통과 구간 표시).
 
+출력은 세션 폴더에 둘이다.
+  pass_analysis.json  통과별 요약과 맞춤 결과 (k, 방향 상수 변형, 시간 오프셋 δ)
+  pass_frames.csv     통과 구간의 프레임마다 한 줄. 맞춤에서 뺀 프레임도 `excluded`
+                      에 이유를 적어 남긴다. 열은 FRAME_COLS 참조.
+
 무엇을 재는가
 -------------
 예측 노트(`predictions/e1_v2.md`)의 모델은
@@ -59,6 +64,7 @@
 """
 import argparse
 import csv
+import subprocess
 import json
 import os
 import sys
@@ -88,6 +94,13 @@ PLATE_W_TOL = 0.05
 EDGE_GAP = 0.05           # 한 링에서 이웃 점이 이만큼(m) 벌어지면 끊긴 것으로 본다
 EDGE_MIN_RINGS = 3        # 양 끝이 다 잡힌 링이 이만큼은 있어야 한다
 HOUR_US = 3600e6
+# pass_frames.csv 의 열. 위치는 라이다 좌표에서 '카메라 화면 오른쪽' 축 성분(m),
+# 시각은 라이다 시간축(정시 이후 us). excluded 가 비어 있으면 맞춤에 쓴 프레임이다.
+FRAME_COLS = ["session", "cam_slot", "condition", "pass_index", "direction", "frame_id",
+              "used_in_fit", "excluded", "x_img", "t_mid_lidar_us", "t_beam_lidar_us",
+              "dt_s", "cam_pos_m", "lidar_pos_m", "d_m", "m_m", "v_mps", "v_pass_mps",
+              "n_rings", "n_points", "dist_m", "t_mid_mcu_us", "host_recv_unix",
+              "lidar_center_method", "code_commit"]
 _MONO_CACHE = {}
 
 
@@ -237,62 +250,83 @@ def board_from_lidar_edges(dec, t_lidar_us, Rb, tbv, ctr_off, Rl2c, tl2c):
 
 def analyse_pass(p, frames, dec, tb, slot, board, obj, K, D, R, t, verbose,
                  center="edge"):
-    """한 통과의 프레임들을 재어 (d 평균, 속도, 표본 수, 메모) 를 준다."""
+    """한 통과의 프레임들을 잰다. (요약 또는 None, 제외 이유, 프레임별 기록) 을 준다.
+
+    프레임별 기록은 통과 구간의 **모든** 프레임을 담는다. 맞춤에 쓰지 못한 프레임도
+    `excluded` 에 이유를 적어 남긴다 (pass_frames.csv 로 나간다).
+    """
     sel = [f for f in frames if p["t_start"] <= f[1] <= p["t_end"]]
+    recs = [dict(frame_id=fid, host_recv_unix=host, excluded="") for fid, host, _ in sel]
     if len(sel) < MIN_FRAMES:
-        return None, f"프레임 {len(sel)}개 (최소 {MIN_FRAMES})"
+        why = f"프레임 {len(sel)}개 (최소 {MIN_FRAMES})"
+        for r in recs:
+            r["excluded"] = "pass_too_few_frames"
+        return None, why, recs
 
     ctr_off = np.array([(board.cols - 1) * board.square / 2000.0,
                         (board.rows - 1) * board.square / 2000.0, 0.0])
-    rows = []
-    for fid, host_unix, path in sel:
-        gray = to_gray(path)
-        if gray is None:
-            continue
-        corners = find_corners(gray, board)
-        if corners is None:
-            continue
-        Rb, tbv, _ = SE.board_pose(obj, corners, K, D, False)
-        c_cam = Rb @ ctr_off + tbv.ravel()
-        c_lid_cam = R.T @ (c_cam - t)              # 카메라가 말하는 보드 중심
-
-        t_mcu = tb.shutter_us(slot, fid, "mid")
-        if t_mcu is None:
-            continue
-        t_lid = float(np.asarray(tb.mcu_to_lidar_us(t_mcu)).ravel()[0])
-        if center == "edge":
-            got = board_from_lidar_edges(dec, t_lid, Rb, tbv.ravel(), ctr_off, R, t)
-        else:
-            got = board_from_lidar(dec, t_lid, c_lid_cam, R, t)
-        if got is None:
-            continue
-        c_lid, t_beam, n = got
-        x_img = float(corners.reshape(-1, 2)[:, 0].mean()) / gray.shape[1]
-        rows.append((fid, host_unix, t_lid, t_beam, c_lid_cam, c_lid, n, x_img))
-
-    if len(rows) < MIN_FRAMES:
-        return None, f"라이다에서 보드를 찾은 프레임 {len(rows)}개"
-
-    # --- 고정 축: 카메라 화면의 오른쪽 방향을 라이다 좌표로 옮긴 것 ---
+    # 고정 축: 카메라 화면의 오른쪽 방향을 라이다 좌표로 옮긴 것.
     # 통과마다 '진행 방향' 을 축으로 잡으면 안 된다. 좌->우와 우->좌에서 축이
     # 서로 반대가 되어, 모델 d = b + v*tau 의 b 가 방향에 따라 부호가 바뀌고
     # v*tau 는 안 바뀐다. 그 상태로 (d_LR - d_RL)/2 를 하면 tau 가 아니라 b 가
     # 남는다 (2026-12-01 session_012 에서 이 오류로 tau = -25.5 ms 가 나왔다).
     # 축을 고정하면 v 가 부호를 갖고, 왕복 차분이 원래 뜻대로 |v|*tau 가 된다.
     e = R.T @ np.array([1.0, 0.0, 0.0])
-    P = np.array([r[5] for r in rows])
-    Q = np.array([r[4] for r in rows])
-    th = np.array([r[1] for r in rows])
-    s_pos = P @ e
+    rows = []
+    for rec, (fid, host_unix, path) in zip(recs, sel):
+        gray = to_gray(path)
+        corners = None if gray is None else find_corners(gray, board)
+        if corners is None:
+            rec["excluded"] = "no_corners"
+            continue
+        Rb, tbv, _ = SE.board_pose(obj, corners, K, D, False)
+        c_cam = Rb @ ctr_off + tbv.ravel()
+        c_lid_cam = R.T @ (c_cam - t)              # 카메라가 말하는 보드 중심
+        rec["x_img"] = float(corners.reshape(-1, 2)[:, 0].mean()) / gray.shape[1]
+        rec["cam_pos_m"] = float(c_lid_cam @ e)
+        rec["dist_m"] = float(np.linalg.norm(c_cam))
+
+        t_mcu = tb.shutter_us(slot, fid, "mid")
+        if t_mcu is None:
+            rec["excluded"] = "no_shutter_time"
+            continue
+        t_lid = float(np.asarray(tb.mcu_to_lidar_us(t_mcu)).ravel()[0])
+        rec["t_mid_mcu_us"] = float(t_mcu)
+        rec["t_mid_lidar_us"] = t_lid
+        if center == "edge":
+            got = board_from_lidar_edges(dec, t_lid, Rb, tbv.ravel(), ctr_off, R, t)
+        else:
+            got = board_from_lidar(dec, t_lid, c_lid_cam, R, t)
+        if got is None:
+            rec["excluded"] = ("lidar_edges_under_%d_rings" % EDGE_MIN_RINGS
+                               if center == "edge" else "lidar_board_not_found")
+            continue
+        c_lid, t_beam, n = got
+        rec["t_beam_lidar_us"] = float(t_beam)
+        rec["dt_s"] = (t_lid - t_beam) / 1e6
+        rec["lidar_pos_m"] = float(c_lid @ e)
+        rec["d_m"] = rec["cam_pos_m"] - rec["lidar_pos_m"]
+        rec["n_rings" if center == "edge" else "n_points"] = int(n)
+        rows.append(rec)
+
+    def fail(why, tag):
+        for r in rows:
+            r["excluded"] = tag
+        return None, why, recs
+
+    if len(rows) < MIN_FRAMES:
+        return fail(f"라이다에서 보드를 찾은 프레임 {len(rows)}개", "pass_too_few_frames")
+
+    th = np.array([r["host_recv_unix"] for r in rows])
+    s_pos = np.array([r["lidar_pos_m"] for r in rows])
+    d = np.array([r["d_m"] for r in rows])       # 카메라 − 라이다, 고정 축 성분 (m)
     span = float(np.ptp(s_pos))
     if span < 0.20:
-        return None, f"보드가 {span * 100:.0f} cm 밖에 안 움직였습니다"
+        return fail(f"보드가 {span * 100:.0f} cm 밖에 안 움직였습니다", "pass_moved_under_20cm")
 
-    # --- 속도(부호 있음): 고정 축 위 위치 vs 시각 1차 회귀 ---
+    # --- 통과 평균 속도(부호 있음): 고정 축 위 위치 vs 시각 1차 회귀 ---
     A = np.c_[th - th.mean(), np.ones(len(th))]
     v, _ = np.linalg.lstsq(A, s_pos, rcond=None)[0]
-
-    d = (Q - P) @ e                   # 카메라 − 라이다, 고정 축 성분 (m)
 
     # --- 프레임별 이동량: 빔 시각 -> 노출 중앙 사이에 보드가 실제로 간 거리 ---
     # 통과 평균 속도 v 에 dt 를 곱하면 안 된다. 사람이 들고 걷는 보드는 양 끝에서
@@ -300,27 +334,29 @@ def analyse_pass(p, frames, dec, tb, slot, board, obj, K, D, R, t, verbose,
     # 1.1 m/s, 통과 평균 0.83 m/s). dt 가 가장 큰 화면 왼쪽에서 속도를 40% 넘게
     # 크게 잡게 되어, 맞춤의 k 가 1 보다 작게 나온다 (0.77 ± 0.06). 앞뒤 프레임의
     # 라이다 위치 세 점을 지나는 2차식으로 그 프레임 근처의 궤적을 잡고, 그
-    # 궤적이 dt 동안 간 거리를 쓴다. 앞뒤 프레임이 없는 프레임은 nan (맞춤에서 뺀다).
-    fids = np.array([r[0] for r in rows])
-    tbm = np.array([r[3] for r in rows], float)        # 빔 시각 (라이다 us)
-    dts = np.array([(r[2] - r[3]) for r in rows]) / 1e6
-    disp = np.full(len(rows), np.nan)
-    for j in range(1, len(rows) - 1):
-        if fids[j + 1] - fids[j - 1] != 2:
+    # 궤적이 dt 동안 간 거리 m 과 그 구간의 평균 속도 v_loc 를 쓴다. 앞뒤 프레임이
+    # 없는 프레임은 맞춤에서 뺀다.
+    fids = np.array([r["frame_id"] for r in rows])
+    tbm = np.array([r["t_beam_lidar_us"] for r in rows], float)
+    dts = np.array([r["dt_s"] for r in rows])
+    for j, r in enumerate(rows):
+        r["v_pass_mps"] = float(v)
+        if j == 0 or j == len(rows) - 1 or fids[j + 1] - fids[j - 1] != 2:
+            r["excluded"] = "no_neighbour_frame"
             continue
         tr = (np.mod(tbm[j - 1:j + 2] - tbm[j] + HOUR_US / 2, HOUR_US) - HOUR_US / 2) / 1e6
         c = np.polyfit(tr, s_pos[j - 1:j + 2], 2)
-        disp[j] = np.polyval(c, dts[j]) - c[2]
-    # 노출 중앙 시각 − 라이다가 보드를 실제로 긁은 평균 시각 (ms).
+        r["m_m"] = float(np.polyval(c, dts[j]) - c[2])
+        r["v_mps"] = float(c[1] + c[0] * dts[j])     # 빔 시각~노출 중앙 구간의 평균 속도
+    # 노출 중앙 시각 − 라이다가 보드를 실제로 긁은 시각 (ms).
     # 위치로 재는 tau 와 따로, 시각표만으로 본 값이다. 둘이 맞아야 한다.
-    dt_ms = float(np.mean([(r[2] - r[3]) for r in rows]) / 1000.0)
+    Qm = float(np.mean([r["dist_m"] for r in rows]))
     return dict(direction=p["direction"], speed_target=p.get("speed_target_mps"),
                 n=len(rows), v=float(v), span=span,
-                d_mean=float(d.mean()), d_std=float(d.std()),
-                dist=float(np.linalg.norm(Q.mean(axis=0))),
-                dt_shutter_minus_beam_ms=dt_ms,
-                frames=[[float(r[7]), float((r[2] - r[3]) / 1e6), float(di), float(mv)]
-                        for r, di, mv in zip(rows, d, disp)]), None
+                d_mean=float(d.mean()), d_std=float(d.std()), dist=Qm,
+                dt_shutter_minus_beam_ms=float(dts.mean() * 1000.0),
+                frames=[[r["x_img"], r["dt_s"], r["d_m"], r.get("m_m", np.nan),
+                         r.get("v_mps", np.nan)] for r in rows]), None, recs
 
 
 def _se(group):
@@ -379,10 +415,13 @@ def main():
     frames = load_frames(sess, args.cam)
     print(f"  프레임 {len(frames)}개\n")
 
-    results = []
+    results, frame_recs = [], []
     for i, p in enumerate(passes):
-        r, why = analyse_pass(p, frames, dec, tb, args.cam, board, obj,
-                              K, D, R, t, args.verbose, args.center)
+        r, why, recs = analyse_pass(p, frames, dec, tb, args.cam, board, obj,
+                                    K, D, R, t, args.verbose, args.center)
+        for q in recs:
+            q.update(pass_index=i, direction=p["direction"])
+        frame_recs += recs
         tag = f"{p['direction']} {p.get('speed_target_mps', 0):.1f}m/s"
         if r is None:
             print(f"  통과 {i:2d} {tag:14s} 제외 — {why}")
@@ -451,29 +490,33 @@ def main():
     #   k  = 위치 어긋남이 시간차에 반응하는 정도. 반응하면 1, 아니면 0.
     # 한 통과 안에서도 dt 가 화면 위치에 따라 변하므로(빔이 화면을 가로지르는
     # 시간) 방향이 같은 프레임들끼리도 k 를 가르는 정보가 있다.
-    F = np.array([(i, r["v"], f[0], f[1], f[2], f[3])
+    F = np.array([(i, r["v"], f[0], f[1], f[2], f[3], f[4])
                   for i, r in enumerate(results) for f in r["frames"]])
     n_all = len(F)
     F = F[np.isfinite(F[:, 5])]
     if len(F) < 20:
         print("\n[실패] 앞뒤 프레임이 이어진 프레임이 20개 미만입니다.")
         return 1
-    pid, vv, xx, dtt, dd, mm = F.T
+    pid, vv, xx, dtt, dd, mm, vl = F.T
 
     def fit(idx, with_dir):
+        """with_dir: False = k 만, True = 방향 상수항, "delta" = 시간 오프셋 항 δ·v"""
         cols = [np.ones(len(idx)), xx[idx], xx[idx] ** 2, mm[idx]]
-        if with_dir:
+        if with_dir == "delta":
+            cols.append(vl[idx])
+        elif with_dir:
             cols.append(np.sign(vv[idx]))
         return np.linalg.lstsq(np.c_[tuple(cols)], dd[idx], rcond=None)[0]
 
     allidx = np.arange(len(F))
     co1 = fit(allidx, False)
     co2 = fit(allidx, True)
+    co3 = fit(allidx, "delta")
     # 표준오차는 통과 단위 부트스트랩으로 낸다. 한 통과 안의 프레임들은 서로
     # 독립이 아니라서 프레임 단위 OLS 오차는 실제보다 작게 나온다.
     rng = np.random.default_rng(0)
     ids = np.unique(pid)
-    bs1, bs2 = [], []
+    bs1, bs2, bs3 = [], [], []
     for _ in range(500):
         pick = rng.choice(ids, len(ids), replace=True)
         idx = np.concatenate([np.where(pid == q)[0] for q in pick])
@@ -481,8 +524,15 @@ def main():
             continue
         bs1.append(fit(idx, False)[3])
         bs2.append(fit(idx, True)[3])
+        bs3.append(fit(idx, "delta")[3:5])
     k1, se1 = float(co1[3]), float(np.std(bs1)) if bs1 else float("nan")
     k2, se2 = float(co2[3]), float(np.std(bs2)) if bs2 else float("nan")
+    # 시간 오프셋 맞춤:  d = b(x) + k*m + delta*v
+    # 부호 약속: delta > 0 이면 영상이 타임스탬프(노출 중앙)보다 **늦다**.
+    #   영상의 실제 시각이 t_mid + delta 이면 d = v*(dt + delta) = m + delta*v.
+    # 2026-12-21 기록의 "δ = +0.6 ms" 는 d = b + k*m − δ*v 로 쓴 것이라 부호가 반대다.
+    k3, delta = float(co3[3]), float(co3[4])
+    se3 = np.std(np.array(bs3), axis=0) if bs3 else np.array([np.nan, np.nan])
     dt_mean = float(dtt.mean())
     bx = lambda x: (co1[0] + co1[1] * x + co1[2] * x * x) * 1000.0
     x_lo, x_hi = float(np.percentile(xx, 5)), float(np.percentile(xx, 95))
@@ -510,6 +560,9 @@ def main():
     print(f"\n k = {k1:+.2f} ± {se1:.2f}      (반응하면 1, 안 하면 0)")
     print(f" 방향 상수항을 더하면  k = {k2:+.2f} ± {se2:.2f} · "
           f"방향 상수 {co2[4] * 1000:+.1f} mm")
+    print(f" 시간 오프셋 항을 더하면  d = b(x) + k·m + δ·v :  k = {k3:+.2f} ± {se3[0]:.2f} · "
+          f"δ = {delta * 1000:+.2f} ± {se3[1] * 1000:.2f} ms")
+    print("   (δ > 0 이면 영상이 타임스탬프보다 늦다)")
     print(f" 위치로 본 실효 tau ≈ k × dt평균 = {k1 * dt_mean * 1000:+.1f} ms "
           f"(시각표 {dt_mean * 1000:+.1f} ms)")
 
@@ -531,12 +584,38 @@ def main():
         print("   위치 어긋남이 시간차에 반응한다고 말할 수 없습니다. 통과 횟수를")
         print("   늘리거나 더 빠르게 지나가세요.")
 
-    for r in results:           # 프레임 목록은 따로 저장하지 않는다 (요약만)
+    for r in results:           # 프레임 목록은 pass_frames.csv 에 따로 쓴다
         r["n_frames_used"] = len(r.pop("frames"))
+
+    # ------------------------------------------- 프레임별 수치 (그림용)
+    try:
+        commit = subprocess.run(["git", "-C", _ROOT, "describe", "--always", "--dirty"],
+                                capture_output=True, text=True).stdout.strip() or "unknown"
+    except OSError:
+        commit = "unknown"
+    try:
+        with open(os.path.join(sess, "meta.json"), encoding="utf-8") as f:
+            cond = (json.load(f).get("condition") or {}).get("id", "")
+    except (OSError, ValueError):
+        cond = ""
+    fcsv = os.path.join(sess, "pass_frames.csv")
+    with open(fcsv, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=FRAME_COLS, extrasaction="ignore")
+        w.writeheader()
+        for q in frame_recs:
+            row = dict(session=os.path.basename(sess), cam_slot=args.cam, condition=cond,
+                       lidar_center_method=args.center, code_commit=commit,
+                       used_in_fit=int(not q["excluded"]))
+            row.update({k: (f"{v:.6f}" if isinstance(v, float) and k.endswith(("_m", "_mps", "_s", "x_img"))
+                            else f"{v:.3f}" if isinstance(v, float) else v) for k, v in q.items()})
+            w.writerow(row)
+    n_used = sum(1 for q in frame_recs if not q["excluded"])
+    print(f"\n 프레임별 수치: {fcsv}  ({len(frame_recs)}줄, 맞춤에 쓴 것 {n_used}줄)")
     out = os.path.join(sess, "pass_analysis.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump({"session": os.path.basename(sess), "cam_slot": args.cam,
                    "lidar_center_method": args.center,
+                   "code_commit": commit, "condition": cond,
                    "per_pass": results,
                    "pairs_reference_only": [
                        dict(speed_target=q[0], v_measured=q[1], s_m=q[2],
@@ -547,6 +626,9 @@ def main():
                        motion_model="per_frame_lidar_trajectory",
                        k=k1, k_se=se1, k_with_dir=k2, k_with_dir_se=se2,
                        dir_const_m=float(co2[4]), dt_mean_s=dt_mean,
+                       k_with_delta=k3, k_with_delta_se=float(se3[0]),
+                       delta_s=delta, delta_se_s=float(se3[1]),
+                       delta_sign="delta > 0: image later than its timestamp",
                        b_poly_m=[float(c) for c in co1[:3]],
                        tau_eff_s=k1 * dt_mean),
                    "passed": ok},

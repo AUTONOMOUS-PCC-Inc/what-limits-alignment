@@ -16,3 +16,6 @@ __pycache__/
 
 # 겹침 확인 이미지는 solve_extrinsic.py 로 다시 만들 수 있다
 calib/extrinsics/*_overlay/
+
+# 자료를 옮기려고 묶은 압축 파일
+*.zip

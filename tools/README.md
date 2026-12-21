@@ -55,6 +55,7 @@ python3 tools/merge.py         sessions/session_001          # 프레임 결합�
 | `check_trigger_delay.py` | 카메라가 `TriggerDelay` 를 지원하는지와 그 범위를 확인한다. |
 | `check_session.py` | 세션 검산. 프레임 누락, LiDAR 패킷 유실, 회전 주기, 시계 드리프트, PPS, Line1 계수. 촬영 직후에 돌린다. |
 | `sync_report.py` | 카메라별 노출 중앙의 LiDAR 방위각을 목표와 비교한다. |
+| `export_static_residuals.py` | 정지 측정의 방위각 잔차를 프레임별 CSV 로 내보낸다. `sync_report.py` 의 카메라별 방위각과 같은 계산이다. |
 | `merge.py` | 같은 트리거 펄스의 네 장을 묶고 카메라별 셔터 시각을 붙여 `matched.csv` 를 만든다. |
 | `preview_session.py` | 세션의 카메라 프레임과 LiDAR 회전을 그림이나 GIF 로 본다. |
 | `view_npy.py` | 저장된 `.npy` 프레임을 띄우거나 PNG 로 바꾼다. |
