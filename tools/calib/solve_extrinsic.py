@@ -258,6 +258,12 @@ def main():
     with open(os.path.join(args.data, "meta.json")) as f:
         meta = json.load(f)
     cam_name = meta["cam_name"]
+    if meta.get("lidar_azimuth") != "per_channel":
+        print("[경고] 이 자료의 라이다 점은 채널별 방위각 보정 없이 저장됐습니다 "
+              "(2026-12-21 이전의 collect_calib.py).\n"
+              "       그대로 풀면 외부 파라미터가 vlp16.decode 의 점군과 yaw 약 0.06도 "
+              "어긋납니다.\n"
+              "       먼저 tools/calib/fix_lidar_azimuth.py --data <폴더> 를 돌리세요.")
     is_aruco = meta.get("target_type") == "aruco"
     target = detector = None
     board = obj = None

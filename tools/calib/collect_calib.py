@@ -45,6 +45,13 @@ VLP16_VERT_DEG = np.array([-15, 1, -13, 3, -11, 5, -9, 7, -7, 9, -5, 11, -3, 13,
 VLP16_RING = np.argsort(np.argsort(VLP16_VERT_DEG))  # laser id -> ring(아래 0 ~ 위 15)
 _SIN_W = np.sin(np.deg2rad(VLP16_VERT_DEG))
 _COS_W = np.cos(np.deg2rad(VLP16_VERT_DEG))
+# 한 블록(두 발사열, 110.592 us) 안에서 채널마다 발사가 2.304 us 씩 늦다. 그동안
+# 헤드가 도는 만큼 방위각을 더해 준다 (camsync/vlp16.py 의 decode 와 같은 식).
+# 2026-12-21 이전에는 한 발사열의 16채널에 같은 방위각을 줬다. 그러면 채널당
+# 0.0083도(15번 채널 0.125도)씩 어긋나고, 그 점군으로 푼 외부 파라미터를
+# vlp16.decode 로 푼 점군에 쓰면 3 m 에서 약 3 mm 벗어난다.
+LIDAR_AZIMUTH = "per_channel"          # meta.json 에 적는 표시
+_CH_FRAC = np.arange(16) * 2.304 / 110.592
 
 
 def parse_vlp16_packet(data):
@@ -63,7 +70,8 @@ def parse_vlp16_packet(data):
     ch = blocks[:, 4:].reshape(12, 32, 3)
     dist = (ch[:, :, 0].astype(np.float64) + ch[:, :, 1].astype(np.float64) * 256) * 0.002  # m
     inten = ch[:, :, 2].astype(np.float64)
-    az_all = np.concatenate([np.repeat(az[:, None], 16, 1), np.repeat((az + d / 2)[:, None], 16, 1)], axis=1) % 360
+    az_all = np.concatenate([az[:, None] + d[:, None] * _CH_FRAC,
+                             az[:, None] + d[:, None] * (0.5 + _CH_FRAC)], axis=1) % 360
     laser = np.tile(np.arange(16), 2)[None, :].repeat(12, 0)
     m = dist > 0.3
     r, a, l, it = dist[m], np.deg2rad(az_all[m]), laser[m], inten[m]
@@ -481,7 +489,8 @@ def main():
         cv2.destroyAllWindows()
         with open(os.path.join(out_dir, "meta.json"), "w") as f:
             meta = {"cam_name": args.cam_name, "cam_index": args.cam_index, "cam_sn": args.cam_sn,
-                    "lidar_frame": "x=forward(az 0), y=left, z=up", "num_poses": idx}
+                    "lidar_frame": "x=forward(az 0), y=left, z=up", "num_poses": idx,
+                    "lidar_azimuth": LIDAR_AZIMUTH}
             if target:
                 meta["target_type"] = "aruco"
                 meta["target_yaml"] = os.path.abspath(args.target)

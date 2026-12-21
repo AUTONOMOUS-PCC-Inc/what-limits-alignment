@@ -13,3 +13,6 @@ __pycache__/
 
 # 보드 휨 형상은 보정 재현에 필요해 예외로 둔다
 !camsync/board_shape.npy
+
+# 겹침 확인 이미지는 solve_extrinsic.py 로 다시 만들 수 있다
+calib/extrinsics/*_overlay/

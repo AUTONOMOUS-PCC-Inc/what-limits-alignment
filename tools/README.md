@@ -67,6 +67,7 @@ python3 tools/merge.py         sessions/session_001          # 프레임 결합�
 |---|---|
 | `collect_calib.py` | 카메라–LiDAR 보정 자료 수집. 카메라 한 대씩, 보드 자세마다 SPACE 로 사진과 LiDAR 점을 저장한다. 보드가 멈춰 있어야 한다. |
 | `solve_extrinsic.py` | 보드 평면을 맞춰 외부 파라미터(LiDAR → 카메라)를 푼다. 겹침 이미지를 함께 만든다. |
+| `fix_lidar_azimuth.py` | 2026-12-21 이전의 `collect_calib.py` 로 찍은 LiDAR 점에 채널별 방위각 보정을 넣는다. `solve_extrinsic.py` 가 경고하면 먼저 돌린다. |
 | `calibrate.py` | 체커보드 영상으로 내부 파라미터를 푼다. |
 | `verify_intrinsics.py` | 기존 내부 파라미터를 고정한 채 새 사진으로 재투영 오차를 확인한다. |
 | `capture_board.py` | 내부 파라미터용 체커보드 실시간 촬영. 화면을 아홉 칸으로 나눠 덮은 곳을 보여 준다. |
@@ -84,7 +85,6 @@ python3 tools/merge.py         sessions/session_001          # 프레임 결합�
 - **`record.py` 를 `--condition` 없이 돌리면** LiDAR 의 Phase Lock offset 을 노출 절반만큼 당기고 플래시에 저장한다. 막으려면 `--no-phaselock-auto` 를 붙인다.
 - **미리보기 창이 세션을 죽인 적이 있다**(2026-11-29, session_001). `record.py` 는 `--no-preview` 로 돌린다.
 - **`record_pass.py` 와 `record_drive.py` 는 장비에서 돌려 본 적이 없다.** 통과 기록 로직과 용량 확인만 장비 없이 시험했다.
-- **3단계의 분석 코드가 없다.** `record_pass.py` 로 자료는 모을 수 있지만 왕복 차분을 계산하는 코드는 아직 없다.
 - **`record_freerun.py` 의 rosbag 변환은 여기서 돌지 않는다.** 변환에 쓰는 `to_rosbag.py` 가 이 저장소에 없다. `--no-rosbag` 을 붙인다.
 - **`live_rviz.py` 는 ROS 2 환경에서만 돈다.** `source /opt/ros/humble/setup.bash` 뒤에 실행한다. `requirements.txt` 에는 들어 있지 않다.
 - **일부 설명문의 카메라 번호와 GPIO 는 예전 리그 기준이다**(`list_cams.py`, `check_trigger_delay.py`). 지금의 대응은 [`../calib/rig.yaml`](../calib/rig.yaml) 이 정본이다.
