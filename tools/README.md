@@ -4,7 +4,7 @@
 
 - 저장소 최상위에서 `python3 tools/<이름>.py` 로 돌린다. 우분투 수집 PC 기준이다.
 - 옵션은 각 파일 첫머리의 설명문과 `--help` 에 있다. 이 문서는 무엇이 있는지만 적는다.
-- "장비 확인" 칸은 2026-11-30 까지의 기록([`../records/2_개발팀→연구팀/`](../records/2_개발팀→연구팀/))에 실행 사실이 남아 있는지를 뜻한다.
+- "장비 확인" 칸은 2026-12-01 까지의 기록([`../records/2_개발팀→연구팀/`](../records/2_개발팀→연구팀/))에 실행 사실이 남아 있는지를 뜻한다.
 
 ---
 
@@ -28,8 +28,8 @@ python3 tools/merge.py         sessions/session_001          # 프레임 결합�
 |---|---|:--:|
 | `record.py` | 카메라와 LiDAR 를 함께 수집한다. 조건 파일이 노출 · 카메라별 지연 · Phase Lock offset 을 정한다. 아래 세 도구가 이 파일의 수집을 그대로 부른다. | 함 |
 | `record_freerun.py` | ESP32 없이 카메라가 자기 클럭으로 돌게 하고 수집한다(조건 ①). 하드웨어 동기가 없고 셔터 시각은 노트북 도착 시각뿐이다. | 기록 없음 |
-| `record_pass.py` | 초기 실험 3단계(짧은 통과) 촬영. 보드가 지나는 구간과 방향을 키로 표시해 세션의 `passes.json` 에 남긴다. 기본 조건은 ②. | **안 함** |
-| `record_drive.py` | 주행 녹화. ENTER 로 요약을 남기며 끝내고, 시작 전에 남은 저장 공간을 확인한다. `--sync-mode stagger`(기본) 또는 `simul`. | **안 함** |
+| `record_pass.py` | 초기 실험 3단계(짧은 통과) 촬영. 보드가 지나는 구간과 방향을 키로 표시해 세션의 `passes.json` 에 남긴다. 기본 조건은 ②. | 함 |
+| `record_drive.py` | 주행 녹화. ENTER 로 요약을 남기며 끝내고, 시작 전에 남은 저장 공간을 확인한다. `--sync-mode stagger`(기본) 또는 `simul`. | 20초만 |
 | `live_rviz.py` · `live_rviz.rviz` | 저장하지 않고 카메라 4대와 LiDAR 를 RViz 로 실시간으로 본다. 조건 ③(지연 0)을 쓰며, 지연이 0 이 아닌 조건 파일은 거부한다. **ROS 2 가 필요하다.** | 기록 없음 |
 
 `record_pass.py` 의 키.
@@ -84,7 +84,8 @@ python3 tools/merge.py         sessions/session_001          # 프레임 결합�
 - **`sync_report.py` 의 노출 중앙은 계산값이다.** Line1 로 잰 지연에 설정한 노출시간의 절반을 더한다. 이 도구의 방위각 오차는 노출 항 `E/2` 의 독립 측정이 아니다.
 - **`record.py` 를 `--condition` 없이 돌리면** LiDAR 의 Phase Lock offset 을 노출 절반만큼 당기고 플래시에 저장한다. 막으려면 `--no-phaselock-auto` 를 붙인다.
 - **미리보기 창이 세션을 죽인 적이 있다**(2026-11-29, session_001). `record.py` 는 `--no-preview` 로 돌린다.
-- **`record_pass.py` 와 `record_drive.py` 는 장비에서 돌려 본 적이 없다.** 통과 기록 로직과 용량 확인만 장비 없이 시험했다.
+- **`record_drive.py` 는 장비에서 20초 한 번 돌렸을 뿐이다**(2026-11-30, session_006, `stagger`, 4대 각 201장 · `CNT` 일치). 실제 주행과 `simul` · `--auto-exposure` 는 돌려 본 적이 없다. `record_pass.py` 는 2026-12-01 에 session_007 ~ 018 을 찍었다.
+- **`calib/collect_calib.py` 의 LiDAR 파서는 2026-12-21 에 고친 뒤 장비에서 돌려 보지 않았다.** 세션 pcap 의 패킷으로 `camsync/vlp16.py` 와 좌표가 같은 것만 확인했다.
 - **`record_freerun.py` 의 rosbag 변환은 여기서 돌지 않는다.** 변환에 쓰는 `to_rosbag.py` 가 이 저장소에 없다. `--no-rosbag` 을 붙인다.
 - **`live_rviz.py` 는 ROS 2 환경에서만 돈다.** `source /opt/ros/humble/setup.bash` 뒤에 실행한다. `requirements.txt` 에는 들어 있지 않다.
 - **일부 설명문의 카메라 번호와 GPIO 는 예전 리그 기준이다**(`list_cams.py`, `check_trigger_delay.py`). 지금의 대응은 [`../calib/rig.yaml`](../calib/rig.yaml) 이 정본이다.
