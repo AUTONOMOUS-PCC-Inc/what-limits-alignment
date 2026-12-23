@@ -77,7 +77,16 @@ def per_view_errors(objpoints, imgpoints, rvecs, tvecs, K, dist):
 
 
 def solve(objpoints, imgpoints, shape, flags):
-    return cv2.calibrateCamera(objpoints, imgpoints, shape, None, None, flags=flags)
+    """Solve the intrinsics. A warped board is not planar, and OpenCV refuses a
+    non-planar target without a starting camera matrix: solve it flat first
+    (z = 0) and refine from there with the measured warp."""
+    if all(np.ptp(o[:, 2]) == 0 for o in objpoints):
+        return cv2.calibrateCamera(objpoints, imgpoints, shape, None, None, flags=flags)
+    flat = [np.ascontiguousarray(o * np.float32([1, 1, 0])) for o in objpoints]
+    _, K0, d0, _, _ = cv2.calibrateCamera(flat, imgpoints, shape, None, None, flags=flags)
+    print(f"  flat-board start: fx {K0[0, 0]:.1f}  fy {K0[1, 1]:.1f}")
+    return cv2.calibrateCamera(objpoints, imgpoints, shape, K0, d0,
+                               flags=flags | cv2.CALIB_USE_INTRINSIC_GUESS)
 
 
 def main():

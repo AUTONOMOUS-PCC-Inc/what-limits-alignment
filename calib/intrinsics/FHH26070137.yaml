@@ -1,0 +1,47 @@
+%YAML:1.0
+---
+camera_serial: FHH26070137
+camera_name: CAM1
+camera_position: right
+camera_model: MER2-240-159U3C
+image_width: 2048
+image_height: 1200
+camera_matrix: !!opencv-matrix
+   rows: 3
+   cols: 3
+   dt: d
+   data: [ 2055.5667663116014, 0., 1020.121358637738, 0.,
+       2053.658216503791, 568.60186514399, 0., 0., 1. ]
+distortion_coefficients: !!opencv-matrix
+   rows: 1
+   cols: 5
+   dt: d
+   data: [ -0.008328743795666931, -0.0025721249040917614,
+       -0.0007092181360185539, 0.0007287154668841837,
+       0.061460955756599565 ]
+distortion_model: plumb_bob_5
+rms_reprojection_error: 0.9472086120945212
+n_views: 151
+board_cols: 8
+board_rows: 6
+square_size_mm: 120.
+calibrated_on: "2026-12-23"
+
+# 2026-12-23 측정. 자세 151장 (calib_data/CAM1_right, 2.8 ~ 3.6 m).
+# 보드를 두 사람이 양옆에서 들었고, 위아래로 가파르게 젖힌 자세(96 ~ 120번)에서
+# 판이 중력으로 처졌다. 판 모양을 고정하면 그 자세들의 잔차가 2.3 px 이고
+# 초점거리와 세로 주점이 자세 묶음에 따라 흔들렸다.
+#
+#                                    fx       cy      RMS
+#   판 모양 고정 (board_shape.npy)   2041.8   469.9   1.43 px
+#   2차 곡면 + 중력 처짐 (채택)      2055.6   568.6   0.95 px
+#     짝수 번째 자세만               2060.2   568.5
+#     홀수 번째 자세만               2051.3   567.2
+#     96 ~ 120번을 뺌                2089.6   562.6
+#
+# 채택한 모델: 판의 z = (X², XY, Y²)·a + n_y·(X², XY, Y²)·s.  n_y 는 판 법선의
+# 카메라 아래 방향 성분이다 (카메라가 수평이라고 본다). 내부 파라미터, 자세,
+# a, s 를 함께 풀었다. 처짐 계수 s 의 X² 항은 -27.7 mm 다.
+# 푼 도구: tools/calib/calibrate_sag.py --images calib_data/CAM1_right --split
+# (tools/calib/calibrate.py 는 판 모양을 고정한다.)
+# 96 ~ 120번을 빼면 fx 가 1.7 % 달라진다. 초점거리의 불확도는 그 정도로 본다.

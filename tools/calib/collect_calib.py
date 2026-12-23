@@ -289,6 +289,21 @@ def main():
                 _n = _p[0][:, 2]
                 saved_normals.append(_n if _n @ _p[1] > 0 else -_n)
         print(f"[자동촬영] 기존 {len(saved_normals)}자세의 법선을 읽었습니다 (중복 방지용)")
+    # 화면 3x3 격자: 저장한 자세의 보드 중심이 어느 칸에 들어갔는지 센다.
+    # 아홉 칸을 고루 덮어야 내부 파라미터(왜곡, 주점)가 풀린다.
+    saved_cells = []        # 저장 순서대로 (행, 열) 또는 None
+    if board is not None and BOARD is not None and idx > 0:
+        for _i in range(idx):
+            _g = cv2.imread(os.path.join(out_dir, f"pose_{_i:03d}.png"), cv2.IMREAD_GRAYSCALE)
+            _c = None if _g is None else BOARD.find_corners(
+                _g, BOARD.Board(board[0], board[1], 1.0), fast=False)
+            if _c is None:
+                saved_cells.append(None)
+            else:
+                _m = _c.reshape(-1, 2).mean(axis=0)
+                saved_cells.append((min(2, int(3 * _m[1] / _g.shape[0])),
+                                    min(2, int(3 * _m[0] / _g.shape[1]))))
+        print(f"[격자] 기존 {idx}자세의 화면 칸을 읽었습니다")
     steady_since = None     # 정지 시작 시각
     last_normal = None      # 직전 프레임 법선
     last_auto_save = 0.0
@@ -366,6 +381,26 @@ def main():
                 pps = (lidar.pkt_count - last_pkt) / (now - last_t)
                 last_pkt, last_t = lidar.pkt_count, now
             lid_ok = pps > 500
+            # 3x3 격자와 칸별 저장 수. 빈 칸은 빨강, 지금 보드가 있는 칸은 노란 테두리.
+            cur_cell = None
+            if found:
+                _m = np.asarray(u, dtype=float).reshape(-1, 2).mean(axis=0)
+                cur_cell = (min(2, max(0, int(3 * _m[1] / frame.shape[0]))),
+                            min(2, max(0, int(3 * _m[0] / frame.shape[1]))))
+            _vh, _vw = view.shape[:2]
+            for _k in (1, 2):
+                cv2.line(view, (_vw * _k // 3, 0), (_vw * _k // 3, _vh), (255, 255, 0), 1)
+                cv2.line(view, (0, _vh * _k // 3), (_vw, _vh * _k // 3), (255, 255, 0), 1)
+            for _r in range(3):
+                for _c in range(3):
+                    _n = saved_cells.count((_r, _c))
+                    cv2.putText(view, str(_n), (_vw * (_c + 1) // 3 - 40, _vh * (_r + 1) // 3 - 12),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.9,
+                                (0, 0, 255) if _n == 0 else (0, 255, 0), 2)
+            if cur_cell is not None:
+                _r, _c = cur_cell
+                cv2.rectangle(view, (_vw * _c // 3 + 2, _vh * _r // 3 + 2),
+                              (_vw * (_c + 1) // 3 - 2, _vh * (_r + 1) // 3 - 2), (0, 255, 255), 2)
             cv2.putText(view, f"board: {'OK' if found else '--'}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
                         (0, 255, 0) if found else (0, 0, 255), 2)
             cv2.putText(view, f"lidar: {pps:.0f} pkt/s", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
@@ -406,6 +441,7 @@ def main():
                     f = os.path.join(out_dir, f"pose_{idx:03d}{suf}")
                     if os.path.exists(f):
                         os.remove(f)
+                del saved_cells[idx:]
                 print(f"[삭제] pose_{idx:03d}")
             def do_save(quiet=False):
                 """현재 프레임 + 라이다 1초 누적 저장. 성공하면 True."""
@@ -426,6 +462,8 @@ def main():
                 print(f"[저장] {name}  라이다 {len(pts)}점 / 패킷 {n}"
                       + ("  (자동)" if quiet else ""))
                 idx += 1
+                del saved_cells[idx - 1:]
+                saved_cells.append(cur_cell)
                 return True
 
             if key == ord("a"):

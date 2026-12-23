@@ -70,6 +70,7 @@ python3 tools/merge.py         sessions/session_001          # 프레임 결합�
 | `solve_extrinsic.py` | 보드 평면을 맞춰 외부 파라미터(LiDAR → 카메라)를 푼다. 겹침 이미지를 함께 만든다. |
 | `fix_lidar_azimuth.py` | 2026-12-21 이전의 `collect_calib.py` 로 찍은 LiDAR 점에 채널별 방위각 보정을 넣는다. `solve_extrinsic.py` 가 경고하면 먼저 돌린다. |
 | `calibrate.py` | 체커보드 영상으로 내부 파라미터를 푼다. |
+| `calibrate_sag.py` | 내부 파라미터를 판의 휨·처짐과 함께 푼다. 판을 가파르게 젖힌 자세가 섞였을 때 쓴다. |
 | `verify_intrinsics.py` | 기존 내부 파라미터를 고정한 채 새 사진으로 재투영 오차를 확인한다. |
 | `capture_board.py` | 내부 파라미터용 체커보드 실시간 촬영. 화면을 아홉 칸으로 나눠 덮은 곳을 보여 준다. |
 | `snap.py` | 한 장을 찍어 보드가 검출되지 않는 이유를 알려 준다. 미리보기에서 `[` `]` 로 노출을 조절한다. |
