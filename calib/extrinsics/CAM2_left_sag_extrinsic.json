@@ -1,0 +1,40 @@
+{
+  "cam_name": "CAM2_left",
+  "description": "p_cam = R * p_lidar + t  (lidar: x fwd, y left, z up / cam: x right, y down, z fwd)",
+  "R_lidar_to_cam": [
+    [
+      0.9998682169276807,
+      0.012566851796034034,
+      -0.010277305765474825
+    ],
+    [
+      -0.010521149017109505,
+      0.019494035119523967,
+      -0.9997546139018908
+    ],
+    [
+      -0.012363421905780035,
+      0.9997309922327583,
+      0.019623683856106022
+    ]
+  ],
+  "t_lidar_to_cam": [
+    0.013706375386091216,
+    -0.31642970836390333,
+    -0.5269374838261403
+  ],
+  "cam_position_in_lidar_m": [
+    -0.02354852366348232,
+    0.532791979409709,
+    -0.3058707417071267
+  ],
+  "cam_rpy_in_lidar_deg": [
+    -88.87551416631592,
+    0.5888566115724297,
+    0.720084554600369
+  ],
+  "point_to_plane_rms_mm": 17.28659110301404,
+  "num_poses_used": 122,
+  "intrinsics": "calib/intrinsics/FHH26070138_sag.yaml",
+  "note": "2026-12-24. Same 122 poses as CAM2_left_extrinsic.json, solved with the warp + sag intrinsics. Not adopted; kept beside the current file for comparison."
+}

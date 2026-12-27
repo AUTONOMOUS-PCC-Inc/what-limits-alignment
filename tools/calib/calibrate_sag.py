@@ -13,7 +13,7 @@ X, Y 는 무늬 중심에서 잰 위치를 420 mm 로 나눈 값, n_y 는 판 �
 아래 방향 성분이다. 카메라가 수평으로 달려 있다고 본다. a 는 판이 원래 휜
 모양, s 는 눕힐수록 커지는 처짐이다. 내부 파라미터, 자세, a, s 를 한 번에 푼다.
 
-결과는 화면에만 쓴다. 저장할 값은 직접 `calib/intrinsics/<시리얼>.yaml` 로 옮긴다.
+`--out` 을 주면 `solve_extrinsic.py` 와 `analyze_pass.py` 가 읽는 형식의 yaml 을 쓴다.
 """
 import argparse
 import glob
@@ -71,6 +71,9 @@ def main():
     ap.add_argument("--images", required=True, help="pose_*.png 가 있는 폴더")
     ap.add_argument("--no-sag", action="store_true", help="처짐 항을 빼고 휨만 푼다")
     ap.add_argument("--split", action="store_true", help="짝수·홀수 번째 자세로 나눠서도 푼다")
+    ap.add_argument("--out", help="내부 파라미터를 이 yaml 로 저장한다")
+    ap.add_argument("--serial", default="", help="yaml 에 적을 카메라 시리얼")
+    ap.add_argument("--name", default="", help="yaml 에 적을 카메라 이름 (예: CAM2)")
     args = ap.parse_args()
 
     board = load_board()
@@ -96,6 +99,24 @@ def main():
     print("  왜곡 k1 k2 p1 p2 k3:", "  ".join(f"{v:+.6f}" for v in p[4:9]))
     worst = np.argsort(-per)[:8]
     print("  잔차가 큰 자세:", ", ".join(f"{names[i][5:8]}({per[i]:.1f})" for i in worst))
+    if args.out:
+        rms = float(np.sqrt((per ** 2).mean()))
+        fs = cv2.FileStorage(args.out, cv2.FILE_STORAGE_WRITE)
+        fs.write("camera_serial", args.serial)
+        fs.write("camera_name", args.name)
+        fs.write("image_width", size[0])
+        fs.write("image_height", size[1])
+        fs.write("camera_matrix", np.array([[p[0], 0, p[2]], [0, p[1], p[3]], [0, 0, 1]]))
+        fs.write("distortion_coefficients", p[4:9].reshape(1, 5))
+        fs.write("distortion_model", "plumb_bob_5")
+        fs.write("rms_reprojection_error", rms)
+        fs.write("n_views", len(corners))
+        fs.write("board_model", "quadratic warp + gravity sag" if not args.no_sag else "quadratic warp")
+        fs.write("board_warp_a_mm", p[9:12].reshape(1, 3))
+        fs.write("board_sag_s_mm", p[12:15].reshape(1, 3))
+        fs.write("solved_with", "tools/calib/calibrate_sag.py --images " + args.images)
+        fs.release()
+        print(f"  저장: {args.out}")
     if args.split:
         for tag, sl in (("짝수 번째", slice(0, None, 2)), ("홀수 번째", slice(1, None, 2))):
             report(tag, *solve(corners[sl], flat, basis, size, sag=not args.no_sag))
