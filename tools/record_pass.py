@@ -176,8 +176,13 @@ def to_bgr8(arr):
     return np.clip(bgr.astype(np.float32) * g, 0, 255).astype(np.uint8)
 
 
-def gui(log, stop_evt, slot_idx, width, show_board):
+def gui(log, stop_evt, slot_idx, width, show_board, gamma=1.0):
     import cv2
+    # 화면에만 쓰는 감마 올림. 어두운 곳을 들어 올려 보드와 사람이 보이게 한다.
+    # 코너 검출과 저장되는 원본에는 쓰지 않는다.
+    lut = None
+    if gamma != 1.0:
+        lut = np.clip(255.0 * (np.arange(256) / 255.0) ** gamma, 0, 255).astype(np.uint8)
     from board import load_board, find_corners
     b = load_board(flat=True) if show_board else None
     last_detect = [0.0, None]        # (마지막 검출 시각, 코너)
@@ -194,6 +199,8 @@ def gui(log, stop_evt, slot_idx, width, show_board):
         else:
             sc = width / frame.shape[1]
             view = cv2.resize(frame, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
+            if lut is not None:
+                view = cv2.LUT(view, lut)
             if b is not None:
                 # 코너 검출은 한 장에 약 95 ms 걸린다. 화면 루프마다 돌리면
                 # 키 입력이 버벅인다. DETECT_EVERY 초에 한 번만 돌리고 그 사이에는
@@ -278,6 +285,9 @@ def main():
     ap.add_argument("--no-board-overlay", action="store_true",
                     help="미리보기에 코너를 그리지 않는다 (느리면)")
     ap.add_argument("--width", type=int, default=900, help="미리보기 가로 픽셀")
+    ap.add_argument("--preview-gamma", type=float, default=0.5,
+                    help="미리보기 화면의 감마 (1 = 그대로, 작을수록 어두운 곳이 밝아진다). "
+                         "화면에만 쓰고 저장되는 원본은 바뀌지 않는다")
     ap.add_argument("--gain", type=float)
     ap.add_argument("--port", help="ESP32 시리얼 포트")
     args = ap.parse_args()
@@ -331,7 +341,8 @@ def main():
     rec_t = threading.Thread(target=run_record, daemon=True)
     rec_t.start()
     try:
-        gui(log, stop_evt, args.cam - 1, args.width, not args.no_board_overlay)
+        gui(log, stop_evt, args.cam - 1, args.width, not args.no_board_overlay,
+            gamma=args.preview_gamma)
     except KeyboardInterrupt:
         pass
     finally:

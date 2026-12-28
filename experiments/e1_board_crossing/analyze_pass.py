@@ -14,6 +14,9 @@
   pass_frames.csv     통과 구간의 프레임마다 한 줄. 맞춤에서 뺀 프레임도 `excluded`
                       에 이유를 적어 남긴다. 열은 FRAME_COLS 참조.
 
+`--tag 이름` 을 주면 `pass_analysis.이름.json` 과 `pass_frames.이름.csv` 로 쓴다. 보정을
+바꿔 가며 같은 세션을 다시 돌릴 때 앞의 결과를 덮어쓰지 않으려고 쓴다.
+
 무엇을 재는가
 -------------
 예측 노트(`predictions/e1_v2.md`)의 모델은
@@ -67,6 +70,7 @@ import csv
 import subprocess
 import json
 import os
+import re
 import sys
 
 import numpy as np
@@ -131,9 +135,22 @@ def load_frames(session, slot):
     return out
 
 
+# 어두운 보드용 (`--boost`, `--blur`). main 이 채운다. 둘 다 None 이면 예전 그대로다.
+BOOST = None
+BLUR = None
+
+
 def to_gray(path):
     if path.endswith(".npy"):
         a = np.load(path)
+        if BOOST is not None and a.ndim == 2 and a.dtype != np.uint8:
+            # 보드 면이 그늘이면 흰 칸이 원본 50/4095 안팎이라 장면 평균으로 늘린
+            # 영상에서는 잡음에 묻혀 코너를 못 찾는다 (2026-12-28 session_023:
+            # 0/9 장). 원본을 BOOST 배 하고 가우시안으로 잡음을 누르면 잡힌다
+            # (5 배, σ 2 px 에서 8/9 장). 조명은 포화되게 둔다.
+            g = cv2.cvtColor(a, cv2.COLOR_BayerGR2BGR).astype(np.float32).mean(axis=2)
+            g = np.clip(g * BOOST, 0, 255).astype(np.uint8)
+            return cv2.GaussianBlur(g, (0, 0), BLUR) if BLUR else g
         if a.ndim == 3:
             return cv2.cvtColor(a if a.dtype == np.uint8
                                 else cv2.convertScaleAbs(a, alpha=1 / 16),
@@ -379,8 +396,24 @@ def main():
                     help="라이다 쪽 보드 중심을 구하는 법. edge = 링별 좌우 테두리의 "
                          "중점 (기본). centroid = 점 무게중심 (예전 방식, 화면 위치에 "
                          "따라 치우친다. 비교용)")
+    ap.add_argument("--tag", metavar="이름",
+                    help="출력을 pass_analysis.<이름>.json · pass_frames.<이름>.csv 로 쓴다 "
+                         "(기본: 꼬리표 없이 써서 앞의 결과를 덮어쓴다)")
+    ap.add_argument("--boost", type=float, metavar="배",
+                    help="어두운 보드용. 12비트 원본을 이만큼 곱해 8비트로 만든다 "
+                         "(기본: 장면 평균이 80/255 가 되게 늘린다)")
+    ap.add_argument("--blur", type=float, metavar="σ",
+                    help="--boost 와 함께 쓴다. 코너를 찾기 전에 가우시안(σ px)으로 "
+                         "잡음을 누른다")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
+    if args.blur is not None and args.boost is None:
+        ap.error("--blur 는 --boost 와 함께 씁니다")
+    global BOOST, BLUR
+    BOOST, BLUR = args.boost, args.blur
+    if args.tag is not None and not re.fullmatch(r"[A-Za-z0-9_-]+", args.tag):
+        ap.error("--tag 에는 영문자, 숫자, _ , - 만 쓸 수 있습니다")
+    out_tag = f".{args.tag}" if args.tag else ""
 
     sess = os.path.abspath(args.session)
     pj = args.passes or os.path.join(sess, "passes.json")
@@ -598,7 +631,7 @@ def main():
             cond = (json.load(f).get("condition") or {}).get("id", "")
     except (OSError, ValueError):
         cond = ""
-    fcsv = os.path.join(sess, "pass_frames.csv")
+    fcsv = os.path.join(sess, f"pass_frames{out_tag}.csv")
     with open(fcsv, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=FRAME_COLS, extrasaction="ignore")
         w.writeheader()
@@ -611,11 +644,12 @@ def main():
             w.writerow(row)
     n_used = sum(1 for q in frame_recs if not q["excluded"])
     print(f"\n 프레임별 수치: {fcsv}  ({len(frame_recs)}줄, 맞춤에 쓴 것 {n_used}줄)")
-    out = os.path.join(sess, "pass_analysis.json")
+    out = os.path.join(sess, f"pass_analysis{out_tag}.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump({"session": os.path.basename(sess), "cam_slot": args.cam,
                    "lidar_center_method": args.center,
                    "code_commit": commit, "condition": cond,
+                   "image_boost": args.boost, "image_blur_sigma_px": args.blur,
                    "per_pass": results,
                    "pairs_reference_only": [
                        dict(speed_target=q[0], v_measured=q[1], s_m=q[2],
