@@ -5,9 +5,10 @@
 에 있다. **회전을 다시 푼 내용은 그 기록에 아직 없다.** 아래 "회전 다시 풀기" 에 적는다.
 
 코드는 `f355e9e` 다 (`tools/calib/refit_rotation_from_pass.py` 와 고친 보정 파일
-`calib/extrinsics/CAM1_right_refit1228_extrinsic.json`). 계산은 `db9e95d` 에 그 변경을
-커밋하지 않은 채 얹은 상태에서 돌렸고, 결과 파일의 `code_commit` 에는 `db9e95d-dirty` 가
-찍혀 있다. 12-23 의 보정 파일은 그대로다.
+`calib/extrinsics/CAM1_right_refit1228_extrinsic.json`). 계산은 `75f63f3` 에 그 두 파일을
+커밋하지 않은 채 둔 상태에서 돌렸다. 둘 다 새 파일이어서 결과 파일의 `code_commit` 에는
+`75f63f3` 이 그대로 찍혀 있다 (`-dirty` 가 붙지 않았다). 분석 코드 `analyze_pass.py` 는
+`75f63f3` 과 `f355e9e` 에서 같다. 12-23 의 보정 파일은 그대로다.
 
 ## 사진 · 겹침 이미지
 
