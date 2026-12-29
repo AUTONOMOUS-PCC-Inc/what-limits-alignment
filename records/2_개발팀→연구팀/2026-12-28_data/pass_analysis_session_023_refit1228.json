@@ -1,0 +1,141 @@
+{
+  "session": "session_023",
+  "cam_slot": 1,
+  "lidar_center_method": "edge",
+  "code_commit": "75f63f3",
+  "condition": "e1_c2",
+  "image_boost": 5.0,
+  "image_blur_sigma_px": 2.0,
+  "per_pass": [
+    {
+      "direction": "LR",
+      "speed_target": 1.4,
+      "n": 24,
+      "v": 0.7085860475667759,
+      "span": 1.5597705167287197,
+      "d_mean": 0.0021841650021893226,
+      "d_std": 0.0035705325868941006,
+      "dist": 2.592207059452031,
+      "dt_shutter_minus_beam_ms": 2.0093628333409628,
+      "n_frames_used": 24
+    },
+    {
+      "direction": "RL",
+      "speed_target": 1.4,
+      "n": 24,
+      "v": -0.6165594399387491,
+      "span": 1.3875589911355195,
+      "d_mean": -0.0012341000063219982,
+      "d_std": 0.002262546333053848,
+      "dist": 2.5228500957585855,
+      "dt_shutter_minus_beam_ms": 1.7628878333171207,
+      "n_frames_used": 24
+    },
+    {
+      "direction": "LR",
+      "speed_target": 1.4,
+      "n": 19,
+      "v": 0.7935098014140195,
+      "span": 1.4351982390371916,
+      "d_mean": 0.0013893100469798676,
+      "d_std": 0.004207576745986385,
+      "dist": 2.494780411617792,
+      "dt_shutter_minus_beam_ms": 1.7029225262591718,
+      "n_frames_used": 19
+    },
+    {
+      "direction": "RL",
+      "speed_target": 1.4,
+      "n": 21,
+      "v": -0.7294301871700124,
+      "span": 1.4119761435222755,
+      "d_mean": -0.0025960244449004205,
+      "d_std": 0.0035308977728288056,
+      "dist": 2.447239943261827,
+      "dt_shutter_minus_beam_ms": 1.8150234285536266,
+      "n_frames_used": 21
+    },
+    {
+      "direction": "LR",
+      "speed_target": 1.4,
+      "n": 17,
+      "v": 0.7972431801331811,
+      "span": 1.4085881616350455,
+      "d_mean": 0.0009810144858255104,
+      "d_std": 0.0038384420001712554,
+      "dist": 2.5088615534589565,
+      "dt_shutter_minus_beam_ms": 1.4298920000581181,
+      "n_frames_used": 17
+    },
+    {
+      "direction": "RL",
+      "speed_target": 1.4,
+      "n": 19,
+      "v": -0.7456792952583595,
+      "span": 1.3765935676312944,
+      "d_mean": -0.0014558083351370408,
+      "d_std": 0.0031992187092106366,
+      "dist": 2.529483687121813,
+      "dt_shutter_minus_beam_ms": 1.8556600000481853,
+      "n_frames_used": 19
+    },
+    {
+      "direction": "LR",
+      "speed_target": 1.4,
+      "n": 20,
+      "v": 0.7264329368843622,
+      "span": 1.5374153093001541,
+      "d_mean": 0.0024169267543143356,
+      "d_std": 0.002873326286933127,
+      "dist": 2.5164543229995626,
+      "dt_shutter_minus_beam_ms": 1.8334583999633791,
+      "n_frames_used": 20
+    },
+    {
+      "direction": "RL",
+      "speed_target": 1.4,
+      "n": 21,
+      "v": -0.7319625086811751,
+      "span": 1.5025607999080108,
+      "d_mean": -0.0010544324160771902,
+      "d_std": 0.0026726175101688117,
+      "dist": 2.5059723493071013,
+      "dt_shutter_minus_beam_ms": 2.022839428583781,
+      "n_frames_used": 21
+    }
+  ],
+  "pairs_reference_only": [
+    {
+      "speed_target": 1.4,
+      "v_measured": 0.7311754246308294,
+      "s_m": 0.0016639726864682107,
+      "tau_s": 0.0022757502924942406,
+      "n_lr": 4,
+      "n_rl": 4,
+      "s_se_m": 0.00024143735810345875
+    }
+  ],
+  "per_frame_fit": {
+    "n_frames": 136,
+    "n_passes": 8,
+    "motion_model": "per_frame_lidar_trajectory",
+    "k": 1.2055024831627508,
+    "k_se": 0.13920534475963206,
+    "k_with_dir": 1.233302745875708,
+    "k_with_dir_se": 0.14344122042484728,
+    "dir_const_m": -8.09322261706545e-05,
+    "dt_mean_s": 0.0019165865294197028,
+    "k_with_delta": 1.2141346667250594,
+    "k_with_delta_se": 0.14272995601349478,
+    "delta_s": -3.294560742123543e-05,
+    "delta_se_s": 0.00044774678186368914,
+    "delta_sign": "delta > 0: image later than its timestamp",
+    "b_poly_m": [
+      0.006718558368385478,
+      -0.026575708378217607,
+      0.023830629796203515
+    ],
+    "tau_eff_s": 0.0023104498204117303
+  },
+  "passed": true
+}
