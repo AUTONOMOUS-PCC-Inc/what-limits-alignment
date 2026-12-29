@@ -1,0 +1,59 @@
+{
+  "cam_name": "CAM1_right",
+  "description": "p_cam = R * p_lidar + t  (lidar: x fwd, y left, z up / cam: x right, y down, z fwd)",
+  "R_lidar_to_cam": [
+    [
+      -0.9883957718437199,
+      0.15139969963844485,
+      0.012325954358442224
+    ],
+    [
+      -0.011139373987387211,
+      0.008683073683089437,
+      -0.9999002543146909
+    ],
+    [
+      -0.15149162534155755,
+      -0.9884344870454507,
+      -0.006895815439122342
+    ]
+  ],
+  "t_lidar_to_cam": [
+    0.10281694583906913,
+    -0.3115503945452943,
+    -0.5344693562012057
+  ],
+  "cam_position_in_lidar_m": [
+    0.017185726714286073,
+    -0.541149183624196,
+    -0.3164722377575989
+  ],
+  "refit": {
+    "method": "rotation only, from pass frames (tools/calib/refit_rotation_from_pass.py)",
+    "base_extrinsic": "calib/extrinsics/CAM1_right_extrinsic.json",
+    "session": "session_023",
+    "frames_csv": "pass_frames.boost5_blur2.csv",
+    "n_frames": 124,
+    "rotation_correction_deg_cam_xyz": [
+      0.4298188758915368,
+      -2.4136364801231327,
+      -0.49094572504646516
+    ],
+    "rotation_correction_se_deg": [
+      0.02881478766457302,
+      0.0016117170623389922,
+      0.015905572235894814
+    ],
+    "k_in_refit": 1.1899376233825933,
+    "k_se_in_refit": 0.027229182460756604,
+    "plane_rms_mm_before_after": [
+      23.623519122329206,
+      10.184097791735581
+    ],
+    "lateral_mean_mm_before_after": [
+      -101.41173758092587,
+      -0.06671629789949127
+    ]
+  },
+  "note": "Rotation refit from a pass session; camera centre and intrinsics kept. The floor value b of that session is fitted, not an independent check."
+}
